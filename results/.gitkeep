@@ -1,0 +1,2 @@
+# `results/` — training & evaluation artifacts (json/csv/plots)
+# Ignored by git except this .gitkeep; `make eval` fills this.

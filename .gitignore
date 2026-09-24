@@ -1,0 +1,31 @@
+# Python — cache/bytecode, build & packaging artifacts, test & lint caches
+__pycache__/
+*.py[cod]           # pyc, pyo, pyd
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+htmlcov/
+coverage.xml
+.coverage
+
+# uv-managed virtualenv + local overrides
+.venv/
+.uv/
+
+# Notebooks (if ever used for exploration)
+.ipynb_checkpoints/
+
+# Experiment artifacts — accessible via `make eval`, never committed.
+results/*
+!results/.gitkeep
+data/*
+!data/.gitkeep
+
+# OS / editor
+.DS_Store
+*.swp
+.vscode/
+.idea/
+.pytest_cache/

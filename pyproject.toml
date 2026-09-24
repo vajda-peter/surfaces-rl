@@ -1,0 +1,36 @@
+[project]
+name = "surfaces-rl"
+version = "0.1.0"
+description = "Surface Modeling for Multi-Surface RL — bachelor thesis (FI MUNI)"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12,<3.13"
+authors = [{ name = "Peter Vajda" }]
+
+# Pinned for exact reproducibility of every experiment in the thesis.
+dependencies = [
+    "mujoco==3.3.7",
+    "numpy==2.2.6",
+    "glfw==2.10.0",
+]
+
+[project.optional-dependencies]
+# RL evaluation deps (milestone M4) — install with: uv sync --extra rl
+# Pinned once the choice of algorithm/backend is finalised.
+rl = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/srf", "src/gen", "src/rl"]
+
+[dependency-groups]
+# uv-managed dev tools — installed by `uv sync` by default, never in the
+# runtime environment the thesis artifacts are produced from.
+dev = [
+    "pytest==8.3.4",
+    "ruff==0.7.4",
+    "ty>=0.0.84",
+]
