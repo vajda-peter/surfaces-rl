@@ -13,12 +13,23 @@ You need only `git` and [`uv`](https://docs.astral.sh/uv/) on your PATH.
 ```bash
 git clone <this-repo> && cd surfaces-rl
 uv sync          # creates .venv from uv.lock; installs the pinned interpreter + deps
-uv run pytest    # smoke-test: should print 3 passed
+uv run pytest    # all tests should pass
 ```
 
 That's it. `uv.lock` pins every transitive dependency and the Python interpreter version (3.12), so repeat runs on any machine resolve to the same environment the thesis artifacts were produced from.
 
 > **Why Python 3.12?** MuJoCo 3.3.7 does not ship wheels for 3.14; the project interpreter is pinned in `.python-version` and `requires-python` to keep that constraint machine-enforced.
+
+## Try it
+
+```bash
+uv run surfaces-rl check                  # drive 3 s on asphalt, print a report
+uv run surfaces-rl check --friction 0.05  # same on ice: the rear wheels spin
+uv run mjpython -m surfaces_rl view       # interactive viewer (macOS needs mjpython)
+uv run python -m surfaces_rl view         # interactive viewer (Linux/Windows)
+```
+
+In the viewer: **up/down** change throttle, **left/right** steer, **End** stops.
 
 ## Layout
 
