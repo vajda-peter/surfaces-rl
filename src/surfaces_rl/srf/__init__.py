@@ -1,6 +1,11 @@
 """srf — parameterised surface library (Milestone M2).
 
-Each builder takes a `mujoco.MjSpec` and adds one kind of surface
-(flat, slope, step, hole/gap, soft, rough) with an MJCF spec and a
-smoke test, so every surface is independently reproducible.
+Each builder returns a fresh `mujoco.MjSpec` holding one surface. Surface
+geoms carry a `ContactMaterial` with raised priority, so the surface alone
+decides friction and softness of every contact made with it.
 """
+
+from surfaces_rl.srf.contact import SURFACE_PRIORITY, ContactMaterial
+from surfaces_rl.srf.flat import flat
+
+__all__ = ["SURFACE_PRIORITY", "ContactMaterial", "flat"]
