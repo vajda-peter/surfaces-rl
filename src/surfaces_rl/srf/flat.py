@@ -2,6 +2,7 @@
 
 import mujoco
 
+from surfaces_rl.spec import new_spec
 from surfaces_rl.srf.contact import ContactMaterial
 
 
@@ -16,8 +17,7 @@ def flat(
     how much of it is rendered. The third size element is the spacing of
     the rendered grid lines.
     """
-    spec = mujoco.MjSpec()
-    spec.modelname = "flat"
+    spec = new_spec("flat")
 
     spec.add_texture(
         name="checker",
