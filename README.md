@@ -23,9 +23,11 @@ That's it. `uv.lock` pins every transitive dependency and the Python interpreter
 ## Layout
 
 ```
-src/srf/     # surface library                (Milestone M2)
-src/gen/     # randomised env generator       (M3)
-src/rl/      # evaluation harness             (M4)
+src/surfaces_rl/
+  srf/       # surface library                (Milestone M2)
+  gen/       # randomised env generator       (M3)
+  rl/        # evaluation harness             (M4)
+  vehicles/  # embodiments driving on the surfaces
 tests/       # smoke tests, one per milestone
 data/        # scratch MJCF artifacts (gitignored)
 results/     # training/evaluation artifacts (gitignored)

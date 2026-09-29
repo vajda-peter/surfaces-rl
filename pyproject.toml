@@ -24,7 +24,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/srf", "src/gen", "src/rl"]
+packages = ["src/surfaces_rl"]
 
 [dependency-groups]
 # uv-managed dev tools — installed by `uv sync` by default, never in the
