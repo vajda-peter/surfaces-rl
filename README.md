@@ -25,11 +25,26 @@ That's it. `uv.lock` pins every transitive dependency and the Python interpreter
 ```bash
 uv run surfaces-rl check                  # drive 3 s on asphalt, print a report
 uv run surfaces-rl check --friction 0.05  # same on ice: the rear wheels spin
+uv run surfaces-rl check --material dry_sand  # a calibrated library material
+uv run surfaces-rl materials              # calibrate all materials, targets vs sim
 uv run mjpython -m surfaces_rl view       # interactive viewer (macOS needs mjpython)
 uv run python -m surfaces_rl view         # interactive viewer (Linux/Windows)
 ```
 
 In the viewer: **up/down** change throttle, **left/right** steer, **End** stops.
+
+## Surface materials
+
+`srf/materials.py` holds 14 materials (asphalt, gravel, ice, sand, clay, ...)
+described by literature values: friction (Wong), rolling resistance
+(Wong, Bosch) and, for soils, Bekker soil parameters. `calibration.py` turns
+them into MuJoCo `friction`/`solref` for a given vehicle and checks the
+result with virtual experiments (sinkage, coast-down, pull test, drop test).
+Thesis figures and the materials table:
+
+```bash
+uv run --group thesis python scripts/surface_figures.py --out results/figures
+```
 
 ## Layout
 

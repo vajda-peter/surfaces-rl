@@ -11,6 +11,12 @@ import numpy as np
 from surfaces_rl.spec import new_spec
 
 TIMESTEP = 0.002  # s
+# Ratio of frictional to normal constraint impedance. MuJoCo softens friction
+# with the same solref as the normal direction, so on soft ground (large
+# timeconst) bodies creep sideways below mu * N and a 1 kg box on dry sand
+# starts sliding at 0.48 instead of 0.70. impratio = 10 makes friction stiff
+# again (0.71) without changing sinkage; needs elliptic cones.
+IMPRATIO = 10.0
 
 
 def build_scene(
@@ -35,6 +41,7 @@ def build_scene(
     # Elliptic friction cones model tyre friction more faithfully than the
     # default pyramidal approximation.
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
+    spec.option.impratio = IMPRATIO
 
     spec.add_texture(
         name="sky",

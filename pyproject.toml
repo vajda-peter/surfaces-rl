@@ -37,3 +37,6 @@ dev = [
     "ruff==0.7.4",
     "ty>=0.0.84",
 ]
+thesis = [
+    "matplotlib>=3.11.2",
+]

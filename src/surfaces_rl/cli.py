@@ -1,9 +1,11 @@
-"""Command line entry point: `surfaces-rl check` and `surfaces-rl view`.
+"""Command line entry point: `surfaces-rl check|view|materials`.
 
-check   compile the scene, drive straight at full throttle, report and
-        fail loudly if anything is non-finite or the car tipped over
-view    interactive viewer; drive with the arrow keys (macOS: run under
-        `mjpython`, see README)
+check      compile the scene, drive straight at full throttle, report and
+           fail loudly if anything is non-finite or the car tipped over
+view       interactive viewer; drive with the arrow keys (macOS: run under
+           `mjpython`, see README)
+materials  calibrate every library material for the car and print its
+           targets next to what the simulation measures
 """
 
 import argparse
@@ -15,7 +17,7 @@ import mujoco
 import numpy as np
 
 from surfaces_rl.scene import build_scene
-from surfaces_rl.srf import ContactMaterial, flat
+from surfaces_rl.srf import MATERIALS, ContactMaterial, flat
 from surfaces_rl.vehicles import build_car
 
 # GLFW key codes, as delivered to the passive viewer's key_callback.
@@ -26,18 +28,32 @@ STEER_STEP = 0.1  # rad
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="surfaces-rl", description=__doc__)
-    parser.add_argument("command", choices=["check", "view"])
-    parser.add_argument(
+    parser.add_argument("command", choices=["check", "view", "materials"])
+    ground = parser.add_mutually_exclusive_group()
+    ground.add_argument(
         "--friction",
         type=float,
-        default=ContactMaterial().friction[0],
-        help="sliding friction of the ground (1.0 ~ dry asphalt, 0.05 ~ ice)",
+        help="sliding friction of a MuJoCo-default ground (1.0 ~ asphalt, 0.05 ~ ice)",
+    )
+    ground.add_argument(
+        "--material",
+        choices=sorted(MATERIALS),
+        help="calibrated library material to drive on (see `materials`)",
     )
     parser.add_argument("--seconds", type=float, default=3.0, help="check duration")
     args = parser.parse_args(argv)
 
-    base = ContactMaterial()
-    material = ContactMaterial(friction=(args.friction, *base.friction[1:]))
+    if args.command == "materials":
+        return materials()
+
+    if args.material:
+        from surfaces_rl.calibration import calibrate
+
+        material = calibrate(MATERIALS[args.material])
+    else:
+        base = ContactMaterial()
+        friction = base.friction[0] if args.friction is None else args.friction
+        material = ContactMaterial(friction=(friction, *base.friction[1:]))
     model = build_scene(flat(material), build_car()).compile()
 
     if args.command == "check":
@@ -92,6 +108,31 @@ def check(model: mujoco.MjModel, seconds: float) -> int:
     print(f"  upright        {r.upright:7.3f}   (1 level)")
     print("OK" if r.ok else "FAILED")
     return 0 if r.ok else 1
+
+
+def materials() -> int:
+    from surfaces_rl.calibration import verify
+
+    print(
+        f"{'material':<13} {'timeconst':>9} | {'sinkage mm':^15} | "
+        f"{'C_rr':^13} | {'friction':^13} | {'2 s drive':>9}"
+    )
+    print(
+        f"{'':<13} {'s':>9} | {'target':>7} {'sim':>7} | {'target':>6} {'sim':>6} "
+        f"| {'target':>6} {'sim':>6} | {'m':>9}"
+    )
+    for material in MATERIALS.values():
+        v = verify(material)
+        t = v.targets
+        z_target = "rigid" if t.sinkage is None else f"{t.sinkage * 1e3:.2f}"
+        drive = run_check(build_scene(flat(v.contact), build_car()).compile(), 2.0)
+        print(
+            f"{material.name:<13} {v.contact.solref[0]:>9.4f} | {z_target:>7} "
+            f"{v.sinkage * 1e3:>7.2f} | {t.rolling_resistance:>6.3f} "
+            f"{v.rolling_resistance:>6.3f} | {t.friction:>6.3f} {v.friction:>6.3f} "
+            f"| {drive.distance:>9.2f}"
+        )
+    return 0
 
 
 def view(model: mujoco.MjModel) -> int:

@@ -4,3 +4,11 @@
 - Mujoco documentation online:
   - https://mujoco.readthedocs.io/en/stable/modeling.html
   - https://mujoco.readthedocs.io/en/stable/XMLreference.html
+# Surface parameters
+- Acosta, Brian, William Yang, and Michael Posa. "Validating Robotics Simulators on Real-World Impacts." IEEE Robotics and Automation Letters (2022). arXiv:2110.00541.
+- Carpentier, Justin, Quentin Le Lidec, and Louis Montaut. "From Compliant to Rigid Contact Simulation: a Unified and Efficient Approach." arXiv:2405.17020 (2024).
+- Wong, Jo Yung. Theory of Ground Vehicles. John Wiley & Sons (2nd ed. 1993; 3rd ed. 2001). Tyre-road friction, rolling resistance, Bekker soil parameters.
+- Bekker, Mieczysław Gregory. Introduction to Terrain-Vehicle Systems. University of Michigan Press (1969).
+- Bosch. Automotive Handbook, 4th ed. (1996), p. 330. Rolling resistance.
+- Schepelmann, A. et al. "An Overview of Tire-Ground Contact Modeling Approaches for Surface Mobility Applications." NASA/TM-20250006958 (2025). Table 1 reproduces Wong's Bekker parameters.
+- Lex, Cornelia. Maximum Tire-Road Friction Coefficient Estimation. PhD thesis, TU Graz (2015).
