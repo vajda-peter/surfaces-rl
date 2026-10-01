@@ -32,3 +32,27 @@ def test_wet_surfaces_are_glossier_than_dry():
         APPEARANCES["asphalt_wet"].reflectance > APPEARANCES["asphalt_dry"].reflectance
     )
     assert APPEARANCES["ice"].specular > APPEARANCES["snow_packed"].specular
+
+
+def test_textured_surface_compiles_with_gloss():
+    from surfaces_rl.srf import flat
+
+    model = flat(appearance=APPEARANCES["ice"]).compile()
+    assert model.ntex == 1 and model.tex_width[0] == 512
+    assert model.mat_reflectance[0] == APPEARANCES["ice"].reflectance
+
+
+def test_appearance_does_not_change_contacts():
+    """Texture is visual only: the drive on a textured surface is identical."""
+    from surfaces_rl.calibration import calibrate
+    from surfaces_rl.cli import run_check
+    from surfaces_rl.scene import build_scene
+    from surfaces_rl.srf import flat
+    from surfaces_rl.vehicles import build_car
+
+    contact = calibrate(MATERIALS["dry_sand"])
+    plain = build_scene(flat(contact), build_car()).compile()
+    looks = build_scene(
+        flat(contact, appearance=APPEARANCES["dry_sand"]), build_car()
+    ).compile()
+    assert run_check(plain, 1.0) == run_check(looks, 1.0)

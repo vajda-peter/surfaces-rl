@@ -18,6 +18,7 @@ import numpy as np
 
 from surfaces_rl.scene import build_scene
 from surfaces_rl.srf import MATERIALS, ContactMaterial, flat
+from surfaces_rl.srf.textures import APPEARANCES
 from surfaces_rl.vehicles import build_car
 
 # GLFW key codes, as delivered to the passive viewer's key_callback.
@@ -49,12 +50,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.material:
         from surfaces_rl.calibration import calibrate
 
-        material = calibrate(MATERIALS[args.material])
+        surface = flat(
+            calibrate(MATERIALS[args.material]),
+            appearance=APPEARANCES[args.material],
+        )
     else:
         base = ContactMaterial()
         friction = base.friction[0] if args.friction is None else args.friction
-        material = ContactMaterial(friction=(friction, *base.friction[1:]))
-    model = build_scene(flat(material), build_car()).compile()
+        surface = flat(ContactMaterial(friction=(friction, *base.friction[1:])))
+    model = build_scene(surface, build_car()).compile()
 
     if args.command == "check":
         return check(model, args.seconds)
