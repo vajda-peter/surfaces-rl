@@ -4,6 +4,8 @@
 
 Writes PDF figures and a LaTeX table (`materials_table.tex`) that the
 chapter includes, so every number in the chapter is regenerated from code.
+The material gallery renders offscreen; on a headless Linux machine run
+with MUJOCO_GL=osmesa (or egl).
 """
 
 import argparse
@@ -26,6 +28,7 @@ from surfaces_rl.scene import build_scene  # noqa: E402
 from surfaces_rl.spec import new_spec  # noqa: E402
 from surfaces_rl.srf import MATERIALS, ContactMaterial, flat  # noqa: E402
 from surfaces_rl.srf.materials import TOO_SOFT  # noqa: E402
+from surfaces_rl.srf.textures import APPEARANCES  # noqa: E402
 from surfaces_rl.vehicles import build_car  # noqa: E402
 
 # Validated categorical palette (light mode), fixed order.
@@ -177,6 +180,34 @@ def fig_drive(out: Path) -> None:
     plt.close(fig)
 
 
+def fig_gallery(out: Path) -> None:
+    """The car standing on every library material, seen from behind."""
+    from surfaces_rl.calibration import calibrate
+
+    names = list(MATERIALS)
+    cols = 4
+    rows = -(-len(names) // cols)
+    fig, axes = plt.subplots(rows, cols, figsize=(4.8, 4.8 * rows / cols * 0.8))
+    for ax in axes.flat:
+        ax.axis("off")
+    for ax, name in zip(axes.flat, names):
+        surface = flat(calibrate(MATERIALS[name]), appearance=APPEARANCES[name])
+        model = build_scene(surface, build_car()).compile()
+        data = mujoco.MjData(model)
+        for _ in range(250):  # let the car settle into soft ground
+            mujoco.mj_step(model, data)
+        cam = mujoco.MjvCamera()
+        cam.lookat[:] = data.body("car/chassis").xpos
+        cam.distance, cam.azimuth, cam.elevation = 0.9, 200.0, -30.0
+        with mujoco.Renderer(model, 240, 300) as renderer:
+            renderer.update_scene(data, camera=cam)
+            ax.imshow(renderer.render())
+        ax.set_title(name.replace("_", " "), fontsize=7, color=INK, pad=2)
+    fig.tight_layout(pad=0.3)
+    fig.savefig(out / "material_gallery.pdf", dpi=300)
+    plt.close(fig)
+
+
 def latex_table(out: Path, verified) -> None:
     def tex(name: str) -> str:
         return name.replace("_", r"\_")
@@ -223,6 +254,7 @@ def main() -> None:
     fig_sinkage(out)
     fig_drop(out)
     fig_drive(out)
+    fig_gallery(out)
     print(f"wrote figures and table to {out}")
 
 
