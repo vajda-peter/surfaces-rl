@@ -61,7 +61,7 @@ def _concrete_wet(rng, n):
 
 
 def _gravel(rng, n):
-    f1, f2, ids = cellular(rng, n, 24)
+    f1, f2, ids = cellular(rng, n, 40)  # ~2.5 cm stones
     shade = np.random.default_rng(int(rng.integers(1 << 31))).random(ids.max() + 1)
     stone = _mix(shade[ids], (0.42, 0.4, 0.37), (0.7, 0.68, 0.64))
     edge = np.clip((f2 - f1) * 6, 0, 1)  # dark gaps between stones
@@ -91,8 +91,8 @@ def _snow_packed(rng, n):
 
 def _ice(rng, n):
     img = _mix(fbm(rng, n, cells=3, octaves=4), (0.62, 0.76, 0.86), (0.8, 0.9, 0.96))
-    f1, f2, _ = cellular(rng, n, 5)
-    cracks = (f2 - f1) < 0.03  # thin white fracture lines along cell borders
+    f1, f2, _ = cellular(rng, n, 4)
+    cracks = (f2 - f1) < 0.015  # thin white fracture lines along cell borders
     img[cracks] = (0.93, 0.97, 1.0)
     return img
 
