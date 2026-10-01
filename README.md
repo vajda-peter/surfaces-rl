@@ -40,10 +40,15 @@ described by literature values: friction (Wong), rolling resistance
 (Wong, Bosch) and, for soils, Bekker soil parameters. `calibration.py` turns
 them into MuJoCo `friction`/`solref` for a given vehicle and checks the
 result with virtual experiments (sinkage, coast-down, pull test, drop test).
+Each material also has a look (`srf/textures.py`): a procedural texture
+generated from tileable value and cellular noise, plus gloss for wet
+surfaces and ice. Nothing is downloaded; the textures are visual only.
+
 Thesis figures and the materials table:
 
 ```bash
 uv run --group thesis python scripts/surface_figures.py --out results/figures
+# headless Linux: prefix with MUJOCO_GL=osmesa for the rendered gallery
 ```
 
 ## Layout
