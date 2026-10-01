@@ -1,9 +1,10 @@
-"""Command line entry point: `surfaces-rl check` and `surfaces-rl view`.
+"""Command line entry point: `surfaces-rl check | view | export`.
 
 check   compile the scene, drive straight at full throttle, report and
         fail loudly if anything is non-finite or the car tipped over
 view    interactive viewer; drive with the arrow keys (macOS: run under
         `mjpython`, see README)
+export  write the models as plain MJCF into models/ for reading
 """
 
 import argparse
@@ -26,7 +27,7 @@ STEER_STEP = 0.1  # rad
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="surfaces-rl", description=__doc__)
-    parser.add_argument("command", choices=["check", "view"])
+    parser.add_argument("command", choices=["check", "view", "export"])
     parser.add_argument(
         "--friction",
         type=float,
@@ -35,6 +36,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--seconds", type=float, default=3.0, help="check duration")
     args = parser.parse_args(argv)
+
+    if args.command == "export":
+        from surfaces_rl.export import export_models
+
+        for path in export_models():
+            print(f"wrote {path}")
+        return 0
 
     base = ContactMaterial()
     material = ContactMaterial(friction=(args.friction, *base.friction[1:]))
