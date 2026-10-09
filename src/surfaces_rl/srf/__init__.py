@@ -7,5 +7,16 @@ decides friction and softness of every contact made with it.
 
 from surfaces_rl.srf.contact import SURFACE_PRIORITY, ContactMaterial
 from surfaces_rl.srf.flat import flat
+from surfaces_rl.srf.terrain import Gap, Hole, Rough, Slope, Steps, terrain
 
-__all__ = ["SURFACE_PRIORITY", "ContactMaterial", "flat"]
+__all__ = [
+    "SURFACE_PRIORITY",
+    "ContactMaterial",
+    "Gap",
+    "Hole",
+    "Rough",
+    "Slope",
+    "Steps",
+    "flat",
+    "terrain",
+]
