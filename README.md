@@ -25,11 +25,28 @@ That's it. `uv.lock` pins every transitive dependency and the Python interpreter
 ```bash
 uv run surfaces-rl check                  # drive 3 s on asphalt, print a report
 uv run surfaces-rl check --friction 0.05  # same on ice: the rear wheels spin
+uv run surfaces-rl check --terrain --seconds 5  # obstacle course instead of flat ground
 uv run mjpython -m surfaces_rl view       # interactive viewer (macOS needs mjpython)
 uv run python -m surfaces_rl view         # interactive viewer (Linux/Windows)
+uv run python -m surfaces_rl view --terrain   # drive the obstacle course yourself
 ```
 
 In the viewer: **up/down** change throttle, **left/right** steer, **End** stops.
+
+## Terrain features
+
+`srf.terrain()` lays out a course along +x from five features, each a
+dataclass with physical dimensions (`Slope`, `Steps`, `Rough`, `Hole`, `Gap`):
+
+```python
+from surfaces_rl.srf import Gap, Rough, Slope, terrain
+course = terrain([Slope(angle=0.3, rise=0.15), Rough(rms_height=0.01, seed=7), Gap(width=0.08)])
+```
+
+Slopes, steps, holes and gaps are exact boxes (sharp edges); rough ground
+is a Gaussian random surface on a heightfield. Every feature takes the
+same `ContactMaterial` as flat ground. The defaults are sized for the car
+and form a course it can cross at full throttle.
 
 ## Reading the models as XML
 
