@@ -178,7 +178,7 @@ def terrain(
     material: ContactMaterial = ContactMaterial(),
     width: float = 1.0,
     lead_in: float = 1.0,
-    run_out: float = 1.0,
+    run_out: float = 5.0,
 ) -> mujoco.MjSpec:
     """Return a spec with a course of `features` laid out along +x.
 

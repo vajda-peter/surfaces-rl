@@ -16,7 +16,7 @@ import mujoco
 import numpy as np
 
 from surfaces_rl.scene import build_scene
-from surfaces_rl.srf import ContactMaterial, flat
+from surfaces_rl.srf import ContactMaterial, flat, terrain
 from surfaces_rl.vehicles import build_car
 
 # GLFW key codes, as delivered to the passive viewer's key_callback.
@@ -34,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
         default=ContactMaterial().friction[0],
         help="sliding friction of the ground (1.0 ~ dry asphalt, 0.05 ~ ice)",
     )
+    parser.add_argument(
+        "--terrain",
+        action="store_true",
+        help="drive the obstacle course (slope, steps, rough, hole, gap) instead of flat ground",
+    )
     parser.add_argument("--seconds", type=float, default=3.0, help="check duration")
     args = parser.parse_args(argv)
 
@@ -46,7 +51,8 @@ def main(argv: list[str] | None = None) -> int:
 
     base = ContactMaterial()
     material = ContactMaterial(friction=(args.friction, *base.friction[1:]))
-    model = build_scene(flat(material), build_car()).compile()
+    ground = terrain(material=material) if args.terrain else flat(material)
+    model = build_scene(ground, build_car()).compile()
 
     if args.command == "check":
         return check(model, args.seconds)
@@ -91,7 +97,7 @@ def run_check(model: mujoco.MjModel, seconds: float) -> CheckReport:
 
 def check(model: mujoco.MjModel, seconds: float) -> int:
     r = run_check(model, seconds)
-    friction = model.geom("surface/ground").friction[0]
+    friction = model.geom_friction[model.body_geomadr[0], 0]
     print(f"ground friction  {friction:.3f}")
     print(f"after {seconds:.1f} s of full throttle:")
     print(f"  distance       {r.distance:7.3f} m")
