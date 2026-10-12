@@ -78,6 +78,9 @@ class CheckReport:
     speed: float  # m/s forward, at the end
     rear_wheel_slip: float  # 0 = pure rolling, 1 = spinning in place
     upright: float  # z-component of the chassis up-axis; 1 = level
+    # Share of time steps in which the car touched nothing. Rolling friction
+    # makes it hop for single steps (see tests/test_materials.py).
+    airborne: float
     finite: bool
 
     @property
@@ -88,8 +91,11 @@ class CheckReport:
 def run_check(model: mujoco.MjModel, seconds: float) -> CheckReport:
     data = mujoco.MjData(model)
     data.ctrl[model.actuator("car/throttle").id] = 1.0
-    for _ in range(round(seconds / model.opt.timestep)):
+    steps = round(seconds / model.opt.timestep)
+    airborne = 0
+    for _ in range(steps):
         mujoco.mj_step(model, data)
+        airborne += data.ncon == 0
 
     speed = float(data.sensor("car/vel").data[0])
     wheel_radius = float(model.geom("car/rear_left").size[0])
@@ -104,6 +110,7 @@ def run_check(model: mujoco.MjModel, seconds: float) -> CheckReport:
         speed=speed,
         rear_wheel_slip=slip,
         upright=float(upright),
+        airborne=airborne / steps,
         finite=bool(np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()),
     )
 
@@ -117,6 +124,7 @@ def check(model: mujoco.MjModel, seconds: float) -> int:
     print(f"  speed          {r.speed:7.3f} m/s")
     print(f"  rear slip      {r.rear_wheel_slip:7.3f}   (0 rolling, 1 spinning)")
     print(f"  upright        {r.upright:7.3f}   (1 level)")
+    print(f"  airborne       {r.airborne:7.3f}   (share of steps touching nothing)")
     print("OK" if r.ok else "FAILED")
     return 0 if r.ok else 1
 
@@ -126,11 +134,11 @@ def materials() -> int:
 
     print(
         f"{'material':<13} {'timeconst':>9} | {'sinkage mm':^15} | "
-        f"{'C_rr':^13} | {'friction':^13} | {'2 s drive':>9}"
+        f"{'C_rr':^13} | {'friction':^13} | {'2 s drive':^14}"
     )
     print(
         f"{'':<13} {'s':>9} | {'target':>7} {'sim':>7} | {'target':>6} {'sim':>6} "
-        f"| {'target':>6} {'sim':>6} | {'m':>9}"
+        f"| {'target':>6} {'sim':>6} | {'m':>5} {'airb.':>8}"
     )
     for material in MATERIALS.values():
         v = verify(material)
@@ -141,7 +149,7 @@ def materials() -> int:
             f"{material.name:<13} {v.contact.solref[0]:>9.4f} | {z_target:>7} "
             f"{v.sinkage * 1e3:>7.2f} | {t.rolling_resistance:>6.3f} "
             f"{v.rolling_resistance:>6.3f} | {t.friction:>6.3f} {v.friction:>6.3f} "
-            f"| {drive.distance:>9.2f}"
+            f"| {drive.distance:>5.2f} {drive.airborne:>8.1%}"
         )
     return 0
 

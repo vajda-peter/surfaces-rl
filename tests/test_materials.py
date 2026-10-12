@@ -1,5 +1,7 @@
 """Material library and calibration: targets are physical, the sim reproduces them."""
 
+from dataclasses import replace
+
 import mujoco
 import pytest
 
@@ -67,6 +69,27 @@ def test_car_drives_on_every_material(name):
     model = build_scene(flat(calibrate(MATERIALS[name])), build_car()).compile()
     report = run_check(model, seconds=2.0)
     assert report.ok
+
+
+def test_rolling_friction_lifts_the_car_only_briefly():
+    """Known limitation: rolling friction makes the car hop, a little.
+
+    MuJoCo's contact model pairs slip with motion along the contact normal
+    ("the only way to initiate slip is to generate some motion in the normal
+    direction", docs: Computation -> Physical realism and soft contacts). A
+    rolling wheel always slips in the rolling direction, so with condim 6 the
+    car leaves the ground for single time steps: on a dry earth road ~11 % of
+    the steps at full throttle, with ~0.2 mm of vertical motion. Neither the
+    solver nor cone type nor impratio changes that. Without rolling friction
+    the car never leaves the ground.
+    """
+    contact = calibrate(MATERIALS["earth_dry"])
+    rolling = run_check(build_scene(flat(contact), build_car()).compile(), 3.0)
+    no_rolling = run_check(
+        build_scene(flat(replace(contact, condim=3)), build_car()).compile(), 3.0
+    )
+    assert no_rolling.airborne == 0.0
+    assert rolling.airborne < 0.15
 
 
 def test_softer_ground_is_slower():
