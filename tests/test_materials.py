@@ -59,8 +59,7 @@ def test_calibrated_material_hits_targets(name):
         assert measure_sinkage(contact) == pytest.approx(t.sinkage, rel=0.03)
     # Rolling resistance maps analytically; deep sinkage loses ~10 %.
     assert coast_down(contact) == pytest.approx(t.rolling_resistance, rel=0.15)
-    # Pull test detects slip slightly late (+0.01); soft ground creeps (-8 %).
-    assert pull_test(contact) == pytest.approx(t.friction, rel=0.1, abs=0.02)
+    assert pull_test(contact) == pytest.approx(t.friction, abs=0.01)
 
 
 @pytest.mark.parametrize("name", sorted(MATERIALS))

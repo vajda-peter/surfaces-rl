@@ -6,7 +6,7 @@ and provides the virtual experiments used to find and verify it:
 
     sinkage     car resting on the surface; mean wheel penetration
     coast-down  car rolling with a lossless drivetrain; deceleration -> C_rr
-    pull test   box dragged with a slowly growing force; slip onset -> mu
+    pull test   plate dragged with a slowly growing force; slip onset -> mu
     drop test   car dropped from a height; rebound and peak penetration
 
 Friction and rolling resistance map onto MuJoCo analytically (see
@@ -38,6 +38,8 @@ RIGID_SOLREF = (0.02, 1.0)
 # ground, which no surface in the library should do.
 DAMPRATIO = 1.0
 WHEELS = ("rear_left", "rear_right", "front_left", "front_right")
+# Pull test: speed (m/s) above which the plate counts as sliding.
+SLIP_SPEED = 0.01
 
 
 def wheel_contact(p: CarParams = CarParams()) -> WheelContact:
@@ -115,35 +117,46 @@ def coast_down(
 
 
 def pull_test(contact: ContactMaterial, rate: float = 0.05) -> float:
-    """Friction coefficient: horizontal force / weight when a box starts sliding.
+    """Friction coefficient: horizontal force / weight at which a plate slides.
 
-    The force grows by `rate` * weight per second; slip is declared when the
-    box moves faster than 1 cm/s. The ramp is slow because slip is detected
-    late on low friction, where the box accelerates slowly. The threshold is
-    not lower because soft contacts creep at a few mm/s below mu * N.
+    A thin plate (10 x 10 x 1 cm, 1 kg) rests on the surface and is pulled by
+    a force that grows by `rate` * weight per second. Slip is declared once
+    the plate moves faster than SLIP_SPEED. A lower threshold would catch the
+    creep that soft contacts show below mu * N.
+
+    Two details keep the reading unbiased:
+
+    - The plate is thin, so the pull hardly tips it. A 10 cm cube tilted by
+      ~9 degrees on wet loam before it slid, and the tilting alone moved its
+      centre faster than SLIP_SPEED: it read 0.93 instead of 1.00.
+    - Once sliding starts at the force mu * W, the net force keeps growing
+      at rate * W per second, so the plate reaches SLIP_SPEED only after
+      dt = sqrt(2 * SLIP_SPEED / (rate * g)). The force grew by rate * dt in
+      the meantime, and that is subtracted (0.010 at the defaults).
     """
-    box = new_spec("box")
-    body = box.worldbody.add_body(name="box", pos=[0, 0, 0.05])
+    plate = new_spec("plate")
+    body = plate.worldbody.add_body(name="plate", pos=[0, 0, 0.005])
     body.add_freejoint()
-    body.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.05, 0.05, 0.05], mass=1.0)
+    body.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.05, 0.05, 0.005], mass=1.0)
     spec = flat(contact)
-    spec.attach(box, prefix="box/", frame=spec.worldbody.add_frame())
+    spec.attach(plate, prefix="plate/", frame=spec.worldbody.add_frame())
     spec.option.timestep = TIMESTEP
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
     spec.option.impratio = IMPRATIO
     model = spec.compile()
     data = mujoco.MjData(model)
-    bid = model.body("box/box").id
+    bid = model.body("plate/plate").id
     weight = float(model.body_subtreemass[bid]) * GRAVITY
     for _ in range(round(3.0 / model.opt.timestep)):  # settle into soft ground
         mujoco.mj_step(model, data)
+    latency = math.sqrt(2 * SLIP_SPEED * rate / GRAVITY)
     t = 0.0
     while t < 4.0 / rate:
         data.xfrc_applied[bid, 0] = rate * t * weight
         mujoco.mj_step(model, data)
         t += model.opt.timestep
-        if data.qvel[0] > 0.01:
-            return rate * t
+        if data.qvel[0] > SLIP_SPEED:
+            return rate * t - latency
     return math.inf
 
 
