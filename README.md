@@ -51,6 +51,20 @@ uv run --group thesis python scripts/surface_figures.py --out results/figures
 # headless Linux: prefix with MUJOCO_GL=osmesa for the rendered gallery
 ```
 
+## Reading the models as XML
+
+Models are built in Python (`MjSpec`) from named, documented parameters —
+`CarParams`, `ContactMaterial`. To study what MuJoCo actually receives, the
+generated MJCF is committed in `models/`:
+
+```bash
+uv run surfaces-rl export                                   # regenerate models/*.xml
+uv run mjpython -m mujoco.viewer --mjcf=models/scene.xml    # open one in MuJoCo's viewer
+```
+
+Each file starts with a comment listing the parameter values it came from.
+Never edit them by hand; a test fails if they fall out of sync with the code.
+
 ## Layout
 
 ```
@@ -59,6 +73,7 @@ src/surfaces_rl/
   gen/       # randomised env generator       (M3)
   rl/        # evaluation harness             (M4)
   vehicles/  # embodiments driving on the surfaces
+models/      # generated MJCF, for reading (see above)
 tests/       # smoke tests, one per milestone
 data/        # scratch MJCF artifacts (gitignored)
 results/     # training/evaluation artifacts (gitignored)

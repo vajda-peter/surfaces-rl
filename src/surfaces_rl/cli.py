@@ -1,4 +1,4 @@
-"""Command line entry point: `surfaces-rl check|view|materials`.
+"""Command line entry point: `surfaces-rl check|view|materials|export`.
 
 check      compile the scene, drive straight at full throttle, report and
            fail loudly if anything is non-finite or the car tipped over
@@ -6,6 +6,7 @@ view       interactive viewer; drive with the arrow keys (macOS: run under
            `mjpython`, see README)
 materials  calibrate every library material for the car and print its
            targets next to what the simulation measures
+export     write the models as plain MJCF into models/ for reading
 """
 
 import argparse
@@ -29,7 +30,7 @@ STEER_STEP = 0.1  # rad
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="surfaces-rl", description=__doc__)
-    parser.add_argument("command", choices=["check", "view", "materials"])
+    parser.add_argument("command", choices=["check", "view", "materials", "export"])
     ground = parser.add_mutually_exclusive_group()
     ground.add_argument(
         "--friction",
@@ -46,6 +47,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "materials":
         return materials()
+    if args.command == "export":
+        from surfaces_rl.export import export_models
+
+        for path in export_models():
+            print(f"wrote {path}")
+        return 0
 
     if args.material:
         from surfaces_rl.calibration import calibrate
