@@ -24,5 +24,5 @@ def test_backend_is_automatic():
 
 
 def test_numpy_pipeline():
-    """numpy is what the surface/gen/rl code will be written against."""
+    """numpy is what the surface and RL code is written against."""
     assert np.__version__.split(".")[:2] == ["2", "2"]

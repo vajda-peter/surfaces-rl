@@ -55,6 +55,19 @@ class Targets:
 
 @dataclass(frozen=True)
 class Material:
+    """A surface as the literature describes it.
+
+    Rigid surfaces use tabulated tyre-road values. Real tyre friction depends
+    on slip: it peaks (mu_peak) at a few percent of slip and drops to
+    mu_sliding once the wheel spins or locks [Wong]. A MuJoCo contact has a
+    single Coulomb coefficient, so the targets use mu_peak, the most grip a
+    wheel can get. mu_sliding is kept as data for the thesis: a spinning
+    wheel in the simulation keeps mu_peak, 5-43 % more grip than a real one
+    (ice: 0.10 instead of 0.07).
+
+    Deformable surfaces derive all targets from Bekker soil parameters.
+    """
+
     name: str
     description: str
     source: str

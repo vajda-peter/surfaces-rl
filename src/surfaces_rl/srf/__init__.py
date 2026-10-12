@@ -1,4 +1,4 @@
-"""srf — parameterised surface library (Milestone M2).
+"""srf — parameterised surface library.
 
 Each builder returns a fresh `mujoco.MjSpec` holding one surface. Surface
 geoms carry a `ContactMaterial` with raised priority, so the surface alone

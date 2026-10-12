@@ -2,7 +2,14 @@
 
 **Surface Modeling for Multi-Surface RL** — bachelor thesis, FI MUNI.
 
-Investigates how to model surfaces in MuJoCo (friction, softness, steps, holes, gaps), packages them as a small reusable library, builds a randomised environment generator, and evaluates in a simple RL training setup.
+Investigates how to represent surfaces and terrain features in MuJoCo for
+reinforcement learning:
+
+1. how surface characteristics (friction, softness, rolling resistance) are
+   modelled in MuJoCo and how they relate to real materials, and which terrain
+   features (slopes, steps, rough ground, potholes, gaps) a vehicle can traverse;
+2. a small library of representative surfaces and terrain features;
+3. an evaluation of the library in a simple RL setup with a wheeled agent.
 
 ---
 
@@ -69,14 +76,18 @@ Never edit them by hand; a test fails if they fall out of sync with the code.
 
 ```
 src/surfaces_rl/
-  srf/       # surface library                (Milestone M2)
-  gen/       # randomised env generator       (M3)
-  rl/        # evaluation harness             (M4)
-  vehicles/  # embodiments driving on the surfaces
+  srf/            # surface library: contact parameters, materials, ground builders
+  vehicles/       # embodiments that drive on the surfaces (an RC-scale car)
+  rl/             # RL evaluation (not implemented yet)
+  scene.py        # combines one surface and one vehicle into a world
+  calibration.py  # literature targets -> MuJoCo parameters; virtual experiments
+  export.py       # writes the builders out as MJCF into models/
+  cli.py          # surfaces-rl check | view | materials | export
 models/      # generated MJCF, for reading (see above)
-tests/       # smoke tests, one per milestone
+scripts/     # thesis figures and tables
+tests/       # pytest suite (a few seconds)
 data/        # scratch MJCF artifacts (gitignored)
-results/     # training/evaluation artifacts (gitignored)
+results/     # figures, training and evaluation artifacts (gitignored)
 ```
 
 ## Development

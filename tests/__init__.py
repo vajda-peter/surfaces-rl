@@ -1,6 +1,10 @@
-"""Smoke tests — one per milestone:
-- `tests/test_env.py`      proves the reproducible env is sane (M0, now)
-- `tests/test_surfaces.py` every srf surface compiles and steps (M2)
-- `tests/test_gen.py`      same seed → byte-identical MJCF (M3)
-- `tests/test_rl.py`       wrapper/step/eval reproducibility (M4)
+"""Test suite; run with `uv run pytest` (a few seconds).
+
+test_env.py        pinned versions and a working MuJoCo install
+test_car.py        the car on its own: controls, sensors, angles in radians
+test_scene.py      surface + car: who owns the contact, spawn pose, driving
+test_materials.py  literature targets, calibration, known limitations
+test_noise.py      procedural noise behind the textures
+test_textures.py   every material has a deterministic look
+test_export.py     models/*.xml match the Python builders
 """

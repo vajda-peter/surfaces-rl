@@ -18,8 +18,8 @@ dependencies = [
 surfaces-rl = "surfaces_rl.cli:main"
 
 [project.optional-dependencies]
-# RL evaluation deps (milestone M4) — install with: uv sync --extra rl
-# Pinned once the choice of algorithm/backend is finalised.
+# RL evaluation deps — install with: uv sync --extra rl
+# Pinned once the RL task and algorithm are decided (PLAN §4).
 rl = []
 
 [build-system]
