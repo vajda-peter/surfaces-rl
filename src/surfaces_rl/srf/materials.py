@@ -20,6 +20,7 @@ Sources (full references in the thesis, `sources.md`):
             Schepelmann et al., NASA/TM-20250006958, Table 1.
 """
 
+import math
 from dataclasses import dataclass
 
 from surfaces_rl.srf import terramechanics as tm
@@ -89,13 +90,25 @@ def contact_material(
       = friction[2] * normal force. A rolling resistance force C_rr * N at a
       wheel of radius r is the torque C_rr * N * r, so friction[2] = C_rr * r.
       Rolling friction is only active with condim = 6.
+    - friction[2] is then divided by sqrt(1 - (C_rr / mu)**2). With elliptic
+      cones MuJoCo bounds all friction components of a contact together:
+      (f_t / mu)**2 + (tau_roll / friction[2])**2 + (torsion term) <= N**2.
+      A freely rolling wheel carries a tangential force of about C_rr * N,
+      so its rolling torque can only reach sqrt(1 - (C_rr / mu)**2) of
+      friction[2] * N. Without the correction dry sand coasts 6 % too far.
     - solref is found by `calibration.calibrate` to hit `targets.sinkage`.
     """
+    ratio = targets.rolling_resistance / targets.friction
+    if ratio >= 1:
+        raise ValueError(
+            f"rolling resistance {targets.rolling_resistance:.3f} is not below "
+            f"friction {targets.friction:.3f}: a wheel could not roll"
+        )
     return ContactMaterial(
         friction=(
             targets.friction,
             TORSIONAL_FRICTION,
-            targets.rolling_resistance * wheel_radius,
+            targets.rolling_resistance * wheel_radius / math.sqrt(1 - ratio**2),
         ),
         solref=solref,
         condim=6,

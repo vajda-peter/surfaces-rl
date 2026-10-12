@@ -57,8 +57,8 @@ def test_calibrated_material_hits_targets(name):
     t = material.targets(wheel_contact())
     if t.sinkage is not None:
         assert measure_sinkage(contact) == pytest.approx(t.sinkage, rel=0.03)
-    # Rolling resistance maps analytically; deep sinkage loses ~10 %.
-    assert coast_down(contact) == pytest.approx(t.rolling_resistance, rel=0.15)
+    # Rolling resistance maps analytically; worst case clay_wet reads -4.4 %.
+    assert coast_down(contact) == pytest.approx(t.rolling_resistance, rel=0.05)
     assert pull_test(contact) == pytest.approx(t.friction, abs=0.01)
 
 

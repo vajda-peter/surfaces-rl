@@ -81,8 +81,8 @@ def measure_sinkage(
 def coast_down(
     contact: ContactMaterial,
     p: CarParams = CarParams(),
-    speed: float = 2.0,
-    seconds: float = 0.25,
+    speed: float = 1.0,
+    seconds: float = 0.2,
 ) -> float:
     """Rolling resistance coefficient C_rr measured from free deceleration.
 
@@ -90,6 +90,14 @@ def coast_down(
     in the contact. Spinning wheels store energy too, so the measured
     deceleration a relates to C_rr through the effective mass:
         C_rr * m * g = a * (m + sum(I_wheel / r**2)).
+
+    The car is launched already rolling (wheel spin = speed / r). Driving it
+    up to speed with the motor would leave the rear wheels slipping when the
+    throttle is cut. 1 m/s is about the top speed on the softest soils.
+    Launched at 2 m/s, the car rose by up to 12 mm on dry sand and C_rr read
+    6 % low. MuJoCo pairs slip with motion along the contact normal, and the
+    contact point of a sunken wheel, midway through the penetration, slips
+    at speed * sinkage / (2 * r).
     """
     p = CarParams(**{**p.__dict__, "drive_damping": 0.0, "bearing_damping": 0.0})
     model = build_scene(flat(contact), build_car(p)).compile()
