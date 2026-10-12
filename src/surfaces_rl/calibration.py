@@ -97,7 +97,8 @@ def coast_down(
     Launched at 2 m/s, the car rose by up to 12 mm on dry sand and C_rr read
     6 % low. MuJoCo pairs slip with motion along the contact normal, and the
     contact point of a sunken wheel, midway through the penetration, slips
-    at speed * sinkage / (2 * r).
+    at speed * sinkage / (2 * r). (MuJoCo docs: Computation -> Physical
+    realism and soft contacts.)
     """
     p = CarParams(**{**p.__dict__, "drive_damping": 0.0, "bearing_damping": 0.0})
     model = build_scene(flat(contact), build_car(p)).compile()

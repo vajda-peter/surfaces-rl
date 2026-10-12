@@ -14,8 +14,10 @@ vertical load W, as given in Wong, *Theory of Ground Vehicles*, ch. 2
     max thrust (Mohr-Coulomb)  F_max = A c + W tan(phi),  A = b * l,  l = sqrt(D z0)
 
 Caveat, also noted by Wong: the model was fitted on full-size wheels and is
-less accurate for wheels much smaller than ~0.5 m, like an RC car's. We use
-it for the *relative* ordering and magnitude of soils, not exact values.
+less accurate for wheels much smaller than ~0.5 m, like an RC car's 10 cm.
+Meirion-Griffith and Spenko (J. Terramechanics 50(1), 2013) give a
+diameter-dependent correction. We use Bekker for the *relative* ordering and
+magnitude of soils, not exact values.
 """
 
 import math

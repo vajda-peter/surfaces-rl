@@ -109,6 +109,7 @@ def contact_material(
       A freely rolling wheel carries a tangential force of about C_rr * N,
       so its rolling torque can only reach sqrt(1 - (C_rr / mu)**2) of
       friction[2] * N. Without the correction dry sand coasts 6 % too far.
+      (MuJoCo docs: Computation -> Contact -> condim, Friction cones.)
     - solref is found by `calibration.calibrate` to hit `targets.sinkage`.
     """
     ratio = targets.rolling_resistance / targets.friction
