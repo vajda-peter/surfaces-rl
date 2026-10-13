@@ -17,10 +17,28 @@ from pathlib import Path
 import mujoco
 
 from surfaces_rl.scene import TIMESTEP, build_scene
-from surfaces_rl.srf import ContactMaterial, flat
+from surfaces_rl.srf import ContactMaterial, Gap, Patch, Slope, Step, course, flat
 from surfaces_rl.vehicles import CarParams, build_car
 
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / "models"
+
+# Box-based features only: rough ground and potholes are height fields, and
+# their elevation data would fill the file.
+EXAMPLE_COURSE = (
+    Step(0.02),
+    Slope(angle=0.2, height=0.1),
+    Gap(0.05),
+    Patch(1.0, material=ContactMaterial(friction=(0.1, 0.005, 0.0001))),
+)
+
+_COURSE_NOTE = """\
+Course layout: flat track from x = -1 m, features from x = 1 m with 1 m of
+flat track between them, 2 m of run-out. Sites feature0..feature3 mark
+where each feature starts and "finish" where the track ends. The slope is
+two tilted boxes (quat) around a flat top box. The gap is simply missing
+track; the floor plane 0.5 m down catches falls. The patch overrides the
+course's friction, as an ice patch would. Rough ground and potholes
+(height fields) are left out here; see surfaces_rl/srf/features.py."""
 
 _READING_NOTE = """\
 Reading notes:
@@ -82,6 +100,13 @@ def render_models() -> dict[str, str]:
             scene_note + "\n\n" + _ACTUATOR_NOTE,
         )
         + build_scene(flat(material), build_car(car)).to_xml(),
+        "course.xml": _header(
+            "Terrain course with the box-based features, on its own (no car).",
+            "surfaces_rl.srf.course(ContactMaterial(), EXAMPLE_COURSE)",
+            [material, *EXAMPLE_COURSE],
+            _COURSE_NOTE,
+        )
+        + course(material, EXAMPLE_COURSE).to_xml(),
     }
 
 

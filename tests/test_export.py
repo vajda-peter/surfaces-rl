@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 
 from surfaces_rl.cli import run_check
-from surfaces_rl.export import DEFAULT_DIR, load_exported, render_models
+from surfaces_rl.export import EXAMPLE_COURSE, DEFAULT_DIR, load_exported, render_models
 from surfaces_rl.scene import build_scene
-from surfaces_rl.srf import flat
+from surfaces_rl.srf import course, flat
 from surfaces_rl.vehicles import build_car
 
 
@@ -44,3 +44,16 @@ def test_xml_scene_drives_identically():
     from_python = run_check(build_scene(flat(), build_car()).compile(), seconds=1.0)
     from_xml = run_check(load_exported(DEFAULT_DIR / "scene.xml"), seconds=1.0)
     assert from_xml.distance == pytest.approx(from_python.distance, rel=1e-6)
+
+
+def test_xml_course_matches_python_course():
+    """Same geometry, to the 6 significant digits that MJCF numbers keep."""
+    from_python = course(features=EXAMPLE_COURSE).compile()
+    from_xml = load_exported(DEFAULT_DIR / "course.xml")
+    for field in ("geom_pos", "geom_quat", "geom_size", "geom_friction", "site_pos"):
+        np.testing.assert_allclose(
+            getattr(from_xml, field),
+            getattr(from_python, field),
+            atol=1e-5,
+            err_msg=field,
+        )

@@ -40,6 +40,7 @@ class Run:
     time: float  # s until it did, or until the run ended
     furthest: float  # m, largest chassis x reached
     tipped: bool  # the chassis rolled or pitched over
+    stopped_at: int | None = None  # index of the feature the car did not get past
 
 
 def drive_course(
@@ -65,6 +66,15 @@ def drive_course(
     steer = model.actuator("car/steer").id
     data.ctrl[throttle] = 1.0
 
+    ends = [
+        float(model.site(f"surface/feature{i}").pos[0]) + f.length
+        for i, f in enumerate(features)
+    ]
+
+    def stopped(furthest: float, tipped: bool) -> Run:
+        at = next((i for i, end in enumerate(ends) if furthest < end), None)
+        return Run(False, data.time, furthest, tipped, at)
+
     furthest, last_progress = -math.inf, 0.0
     while data.time < seconds:
         x, y = data.sensor("car/pos").data[:2]
@@ -79,12 +89,12 @@ def drive_course(
             return Run(True, data.time, float(x), False)
         upright = 1 - 2 * (qx * qx + qy * qy)
         if upright < 0.5:
-            return Run(False, data.time, max(furthest, float(x)), True)
+            return stopped(max(furthest, float(x)), tipped=True)
         if x > furthest + 0.01:
             furthest, last_progress = float(x), data.time
         elif data.time - last_progress > STUCK_AFTER:
             break
-    return Run(False, data.time, furthest, False)
+    return stopped(furthest, tipped=False)
 
 
 def limit(

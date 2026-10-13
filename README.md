@@ -33,8 +33,11 @@ That's it. `uv.lock` pins every transitive dependency and the Python interpreter
 uv run surfaces-rl check                  # drive 3 s on asphalt, print a report
 uv run surfaces-rl check --friction 0.05  # same on ice: the rear wheels spin
 uv run surfaces-rl check --material dry_sand  # a calibrated library material
+uv run surfaces-rl check --course --material ice  # every terrain feature; stops at the slope
 uv run surfaces-rl materials              # calibrate all materials, targets vs sim
+uv run surfaces-rl features               # largest step, gap, slope, ... per material (minutes)
 uv run mjpython -m surfaces_rl view       # interactive viewer (macOS needs mjpython)
+uv run mjpython -m surfaces_rl view --course --material gravel  # drive the terrain course
 uv run python -m surfaces_rl view         # interactive viewer (Linux/Windows)
 ```
 
@@ -58,11 +61,21 @@ uv run --group thesis python scripts/surface_figures.py --out results/figures
 # headless Linux: prefix with MUJOCO_GL=osmesa for the rendered gallery
 ```
 
+## Terrain features
+
+`srf/features.py` builds straight courses with steps, slopes, gaps, rough
+ground, potholes and patches of another material, all carrying a surface
+material. Boxes model flat faces; height fields model rough ground and
+potholes. `traversability.py` drives the car over them and measures the
+largest feature it gets past, e.g. on dry asphalt a 32 mm step (0.63 of
+the wheel radius) and a 19° slope (the car's breakover angle).
+
 ## Reading the models as XML
 
 Models are built in Python (`MjSpec`) from named, documented parameters —
-`CarParams`, `ContactMaterial`. To study what MuJoCo actually receives, the
-generated MJCF is committed in `models/`:
+`CarParams`, `ContactMaterial`, the feature classes. To study what MuJoCo
+actually receives, the generated MJCF is committed in `models/` (car, flat
+ground, the full scene, and a course with the box-based features):
 
 ```bash
 uv run surfaces-rl export                                   # regenerate models/*.xml
@@ -76,13 +89,14 @@ Never edit them by hand; a test fails if they fall out of sync with the code.
 
 ```
 src/surfaces_rl/
-  srf/            # surface library: contact parameters, materials, ground builders
-  vehicles/       # embodiments that drive on the surfaces (an RC-scale car)
-  rl/             # RL evaluation (not implemented yet)
-  scene.py        # combines one surface and one vehicle into a world
-  calibration.py  # literature targets -> MuJoCo parameters; virtual experiments
-  export.py       # writes the builders out as MJCF into models/
-  cli.py          # surfaces-rl check | view | materials | export
+  srf/               # surface library: contact parameters, materials, flat ground, features
+  vehicles/          # embodiments that drive on the surfaces (an RC-scale car)
+  rl/                # RL evaluation (not implemented yet)
+  scene.py           # combines one surface and one vehicle into a world
+  calibration.py     # literature targets -> MuJoCo parameters; virtual experiments
+  traversability.py  # which features the car can drive over, measured
+  export.py          # writes the builders out as MJCF into models/
+  cli.py             # surfaces-rl check | view | materials | features | export
 models/      # generated MJCF, for reading (see above)
 scripts/     # thesis figures and tables
 tests/       # pytest suite (a few seconds)

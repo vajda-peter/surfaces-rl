@@ -1,4 +1,4 @@
-"""Command line entry point: `surfaces-rl check|view|materials|export`.
+"""Command line entry point: `surfaces-rl check|view|materials|features|export`.
 
 check      compile the scene, drive straight at full throttle, report and
            fail loudly if anything is non-finite or the car tipped over
@@ -6,7 +6,12 @@ view       interactive viewer; drive with the arrow keys (macOS: run under
            `mjpython`, see README)
 materials  calibrate every library material for the car and print its
            targets next to what the simulation measures
+features   measure the largest step, gap, slope, ... the car gets past on
+           several materials (takes a few minutes)
 export     write the models as plain MJCF into models/ for reading
+
+check and view drive on flat ground, or with --course on a course with
+every terrain feature once.
 """
 
 import argparse
@@ -18,7 +23,19 @@ import mujoco
 import numpy as np
 
 from surfaces_rl.scene import build_scene
-from surfaces_rl.srf import MATERIALS, ContactMaterial, flat
+from surfaces_rl.srf import (
+    MATERIALS,
+    ContactMaterial,
+    Feature,
+    Gap,
+    Patch,
+    Pothole,
+    Rough,
+    Slope,
+    Step,
+    course,
+    flat,
+)
 from surfaces_rl.srf.textures import APPEARANCES
 from surfaces_rl.vehicles import build_car
 
@@ -29,8 +46,14 @@ STEER_STEP = 0.1  # rad
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="surfaces-rl", description=__doc__)
-    parser.add_argument("command", choices=["check", "view", "materials", "export"])
+    parser = argparse.ArgumentParser(
+        prog="surfaces-rl",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "command", choices=["check", "view", "materials", "features", "export"]
+    )
     ground = parser.add_mutually_exclusive_group()
     ground.add_argument(
         "--friction",
@@ -42,11 +65,18 @@ def main(argv: list[str] | None = None) -> int:
         choices=sorted(MATERIALS),
         help="calibrated library material to drive on (see `materials`)",
     )
+    parser.add_argument(
+        "--course",
+        action="store_true",
+        help="drive over every terrain feature instead of flat ground",
+    )
     parser.add_argument("--seconds", type=float, default=3.0, help="check duration")
     args = parser.parse_args(argv)
 
     if args.command == "materials":
         return materials()
+    if args.command == "features":
+        return features()
     if args.command == "export":
         from surfaces_rl.export import export_models
 
@@ -54,22 +84,68 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {path}")
         return 0
 
+    appearance = None
     if args.material:
         from surfaces_rl.calibration import calibrate
 
-        surface = flat(
-            calibrate(MATERIALS[args.material]),
-            appearance=APPEARANCES[args.material],
+        # Soft soils are calibrated on the geometry they are driven on.
+        contact = calibrate(
+            MATERIALS[args.material], ground=course if args.course else flat
         )
+        appearance = APPEARANCES[args.material]
     else:
         base = ContactMaterial()
         friction = base.friction[0] if args.friction is None else args.friction
-        surface = flat(ContactMaterial(friction=(friction, *base.friction[1:])))
-    model = build_scene(surface, build_car()).compile()
+        contact = ContactMaterial(friction=(friction, *base.friction[1:]))
 
+    if args.command == "check" and args.course:
+        return check_course(contact)
+    if args.course:
+        surface = course(contact, demo_features(), appearance=appearance)
+    else:
+        surface = flat(contact, appearance=appearance)
+    model = build_scene(surface, build_car()).compile()
     if args.command == "check":
         return check(model, args.seconds)
     return view(model)
+
+
+def demo_features() -> tuple[Feature, ...]:
+    """Every terrain feature once, each small enough for the car to pass."""
+    from surfaces_rl.calibration import calibrate
+
+    ice = calibrate(MATERIALS["ice"], ground=course)
+    return (
+        Step(0.02),
+        Slope(angle=0.2, height=0.1),
+        Gap(0.05),
+        Rough(0.02),
+        Pothole(depth=0.02, diameter=0.3),
+        Patch(1.0, material=ice, appearance=APPEARANCES["ice"]),
+    )
+
+
+def check_course(contact: ContactMaterial) -> int:
+    """Drive the demo course; fail only if the car tipped over.
+
+    Getting stopped by a feature is a result, not an error: no car climbs
+    an 11 degree slope on ice.
+    """
+    from surfaces_rl.traversability import drive_course
+
+    features = demo_features()
+    run = drive_course(features, contact)
+    print("demo course: " + ", ".join(type(f).__name__.lower() for f in features))
+    if run.passed:
+        print(f"  passed every feature in {run.time:.2f} s")
+    elif run.stopped_at is not None:
+        name = type(features[run.stopped_at]).__name__.lower()
+        print(
+            f"  stopped by feature {run.stopped_at} ({name}) at x = {run.furthest:.2f} m"
+        )
+    print(f"  tipped over    {run.tipped}")
+    print("FAILED" if run.tipped else "OK")
+    return 1 if run.tipped else 0
 
 
 @dataclass(frozen=True)
@@ -151,6 +227,41 @@ def materials() -> int:
             f"{v.rolling_resistance:>6.3f} | {t.friction:>6.3f} {v.friction:>6.3f} "
             f"| {drive.distance:>5.2f} {drive.airborne:>8.1%}"
         )
+    return 0
+
+
+FEATURE_MATERIALS = (
+    "asphalt_dry",
+    "gravel",
+    "earth_dry",
+    "snow_packed",
+    "ice",
+    "sandy_loam",
+    "dry_sand",
+)
+
+
+def features() -> int:
+    from surfaces_rl.calibration import calibrate
+    from surfaces_rl.traversability import SWEEPS, limits
+
+    print("Largest feature the car gets past at full throttle. '-': not even the")
+    print("smallest; '>=': even the largest tried. Slope: a 30 cm hill. Pothole:")
+    print("30 cm across, wider than the car's track. Rough: peak-to-valley of a")
+    print("2 m stretch.\n")
+    print(f"{'material':<13}" + "".join(f"{s.label:>15}" for s in SWEEPS))
+    print(f"{'':<13}" + "".join(f"{'(' + s.unit + ')':>15}" for s in SWEEPS))
+    for name in FEATURE_MATERIALS:
+        found = limits(calibrate(MATERIALS[name], ground=course))
+        cells = []
+        for s in SWEEPS:
+            value = found[s.label]
+            if value is None:
+                cells.append("-")
+            else:
+                at_most = ">=" if value >= s.hi else ""
+                cells.append(f"{at_most}{value * s.scale:.1f}")
+        print(f"{name:<13}" + "".join(f"{c:>15}" for c in cells), flush=True)
     return 0
 
 

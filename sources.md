@@ -19,6 +19,8 @@ bibliography. Values read through a secondary source say so.
 | Computation → Contact | "the contact point is in the middle between the two surfaces along the normal axis" | `calibration.coast_down` |
 | Computation → Soft contact model → Physical realism and soft contacts | dropping strict complementarity means "the only way to initiate slip is to generate some motion in the normal direction" | `calibration.coast_down`; the `airborne` check in `cli.py` and `tests/test_materials.py` |
 | Modeling → Solver parameters | `solref` = (timeconst, dampratio) of a damped spring; timeconst is kept at ≥ 2 × timestep unless `refsafe` is disabled | `calibration.py` (bisection bounds, `RIGID_SOLREF`) |
+| XML Reference → asset/hfield | a height field collides as a union of triangular prisms, at most 50 contacts per geom pair; elevation is normalised to [0, 1]; height fields do not collide with planes | `srf/features.py` (rough ground, potholes) |
+| XML Reference → asset/mesh | collision detection uses the convex hull of a mesh | `srf/features.py` (why potholes are not meshes) |
 
 ## Surface parameters
 
