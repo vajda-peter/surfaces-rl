@@ -10,5 +10,6 @@ Subpackages mirror the thesis assignment:
 combined into one MuJoCo model. Surfaces and vehicles never import each
 other, so either side can be swapped independently (multi-embodiment).
 `calibration` maps literature values onto MuJoCo parameters for a given
-vehicle.
+vehicle; `traversability` measures which terrain features it can drive
+over. OVERVIEW.md at the repository root gives a guided tour.
 """

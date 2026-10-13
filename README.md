@@ -11,6 +11,9 @@ reinforcement learning:
 2. a small library of representative surfaces and terrain features;
 3. an evaluation of the library in a simple RL setup with a wheeled agent.
 
+New to the code? Start with [OVERVIEW.md](OVERVIEW.md), a guided tour of
+how the pieces fit together and why.
+
 ---
 
 ## Reproducing this repo from a clone
