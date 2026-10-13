@@ -4,6 +4,7 @@ test_env.py        pinned versions and a working MuJoCo install
 test_car.py        the car on its own: controls, sensors, angles in radians
 test_scene.py      surface + car: who owns the contact, spawn pose, driving
 test_materials.py  literature targets, calibration, known limitations
+test_features.py   terrain features: geometry, contact, what the car drives over
 test_noise.py      procedural noise behind the textures
 test_textures.py   every material has a deterministic look
 test_export.py     models/*.xml match the Python builders

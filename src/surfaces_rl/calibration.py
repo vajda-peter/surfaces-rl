@@ -14,10 +14,17 @@ Friction and rolling resistance map onto MuJoCo analytically (see
 Softness has no closed-form mapping that holds for a whole vehicle, so the
 solref time constant is found by bisection on the measured sinkage.
 
+Softness also depends on the ground's geometry. MuJoCo softens each contact
+on its own, and a wheel gets 2 contacts on a plane but 1 on a box, so the
+same solref sinks twice as deep on a box. The sinkage experiments therefore
+take a `ground` builder (default `flat`); use `ground=course` to calibrate
+for the box track of `srf.features`.
+
 Like `scene`, this module knows both surfaces and vehicles.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 
@@ -29,6 +36,9 @@ from surfaces_rl.spec import new_spec
 from surfaces_rl.srf import ContactMaterial, flat
 from surfaces_rl.srf.materials import Material, Targets, WheelContact, contact_material
 from surfaces_rl.vehicles import CarParams, build_car
+
+# Builds a ground surface from contact parameters, e.g. `flat` or `course`.
+Ground = Callable[[ContactMaterial], mujoco.MjSpec]
 
 GRAVITY = 9.81
 # Rigid surfaces keep MuJoCo's default solref. It cannot be made much stiffer:
@@ -62,10 +72,13 @@ def ground_clearance(p: CarParams = CarParams()) -> float:
 
 
 def measure_sinkage(
-    contact: ContactMaterial, p: CarParams = CarParams(), seconds: float = 3.0
+    contact: ContactMaterial,
+    p: CarParams = CarParams(),
+    seconds: float = 3.0,
+    ground: Ground = flat,
 ) -> float:
     """Mean over the four wheels of their deepest penetration at rest (m)."""
-    model = build_scene(flat(contact), build_car(p)).compile()
+    model = build_scene(ground(contact), build_car(p)).compile()
     data = mujoco.MjData(model)
     for _ in range(round(seconds / model.opt.timestep)):
         mujoco.mj_step(model, data)
@@ -208,6 +221,7 @@ def calibrate_timeconst(
     p: CarParams = CarParams(),
     dampratio: float = DAMPRATIO,
     rtol: float = 0.02,
+    ground: Ground = flat,
 ) -> float:
     """Bisect log(timeconst) until the car's sinkage matches the target.
 
@@ -218,7 +232,7 @@ def calibrate_timeconst(
 
     def sinkage(tc: float) -> float:
         c = ContactMaterial(probe.friction, (tc, dampratio), probe.solimp, 3)
-        return measure_sinkage(c, p)
+        return measure_sinkage(c, p, ground=ground)
 
     lo, hi = math.log(2 * TIMESTEP), math.log(2.0)
     for _ in range(30):
@@ -231,11 +245,14 @@ def calibrate_timeconst(
 
 
 @cache
-def calibrate(material: Material, p: CarParams = CarParams()) -> ContactMaterial:
-    """The `ContactMaterial` that makes car `p` feel like `material`.
+def calibrate(
+    material: Material, p: CarParams = CarParams(), ground: Ground = flat
+) -> ContactMaterial:
+    """The `ContactMaterial` that makes car `p` feel like `material` on `ground`.
 
-    Raises ValueError for soils the car would sink into beyond its ground
-    clearance.
+    `ground` only matters for soils: their softness is calibrated on it
+    (see the module docstring). Raises ValueError for soils the car would
+    sink into beyond its ground clearance.
     """
     wheel = wheel_contact(p)
     targets = material.targets(wheel)
@@ -246,7 +263,7 @@ def calibrate(material: Material, p: CarParams = CarParams()) -> ContactMaterial
             f"{material.name}: sinkage {targets.sinkage * 1e3:.0f} mm exceeds "
             f"ground clearance {ground_clearance(p) * 1e3:.0f} mm"
         )
-    tc = calibrate_timeconst(targets.sinkage, p)
+    tc = calibrate_timeconst(targets.sinkage, p, ground=ground)
     return contact_material(targets, wheel.radius, (tc, DAMPRATIO))
 
 
