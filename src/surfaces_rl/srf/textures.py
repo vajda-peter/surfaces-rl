@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 
+import mujoco
 import numpy as np
 
 from surfaces_rl.srf.noise import cellular, fbm
@@ -180,3 +181,49 @@ def texture_rgb(name: str, size: int = TEXTURE_SIZE, seed: int = 0) -> np.ndarra
     out = (img * 255).round().astype(np.uint8)
     out.flags.writeable = False  # cached: callers must not modify it
     return out
+
+
+def add_look(
+    spec: mujoco.MjSpec,
+    name: str,
+    appearance: Appearance | None = None,
+    rgb: tuple[float, float, float] = (0.35, 0.4, 0.45),
+) -> str:
+    """Add a texture and a material, both called `name`, and return the name.
+
+    Without `appearance` the look is a neutral checkerboard in `rgb`; with
+    it, the material's procedural texture (one tile per TILE_SIZE m) and
+    gloss. Assign it to a geom with `geom.material = name`.
+    """
+    if appearance is None:
+        spec.add_texture(
+            name=name,
+            type=mujoco.mjtTexture.mjTEXTURE_2D,
+            builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
+            rgb1=rgb,
+            rgb2=[c * 0.8 for c in rgb],
+            width=512,
+            height=512,
+        )
+        mat = spec.add_material(name=name, texrepeat=[1, 1], texuniform=True)
+    else:
+        img = texture_rgb(appearance.texture)
+        tex = spec.add_texture(
+            name=name,
+            type=mujoco.mjtTexture.mjTEXTURE_2D,
+            width=img.shape[1],
+            height=img.shape[0],
+            nchannel=3,
+        )
+        tex.data = img.tobytes()  # add_texture(data=...) rejects bytes in 3.3.7
+        # With texuniform, texrepeat counts repetitions per metre.
+        mat = spec.add_material(
+            name=name,
+            texrepeat=[1 / TILE_SIZE, 1 / TILE_SIZE],
+            texuniform=True,
+            specular=appearance.specular,
+            shininess=appearance.shininess,
+            reflectance=appearance.reflectance,
+        )
+    mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
+    return name
