@@ -196,7 +196,15 @@ surface is new to it. [`test_rl_env.py::test_the_observation_hides_the_surface`]
 the scene once and writes the drawn surface's `friction`, `solref`,
 `solimp` and `condim` into the compiled ground geoms each episode. That
 is the same simulation as compiling with the material, and costs nothing.
+Given several grounds (flat, courses with features), it compiles each
+once and draws one per episode too.
 [`test_rl_env.py::test_swapping_the_surface_equals_compiling_it`]
+
+**Terrain features are tested, not trained.** Every agent is tested on
+each feature of `rl/experiments.py::FEATURES` on dry asphalt, sized so
+that a car creeping up to it gets stuck. Agents trained on flat ground
+take them at speed and pass, so no experiment trains on them;
+`Experiment.train_grounds` would add them.
 
 **Every policy drives the same goals, and runs are the unit of
 statistics.** `rl/evaluate.py` draws the evaluation goals once from a
@@ -286,7 +294,7 @@ XML in `models/` matches the code (a test checks it).
 | `test_noise.py`, `test_textures.py` | textures are seamless, deterministic and visual only |
 | `test_export.py` | `models/*.xml` match the builders and drive identically |
 | `test_rl_env.py` | Gymnasium API; a swapped surface equals a compiled one; the observation hides the surface; the surface changes where to brake |
-| `test_rl_training.py` | the E2 split interpolates and extrapolates; a short PPO run saves and loads; evaluation statistics |
+| `test_rl_training.py` | the E2 split interpolates and extrapolates; every experiment is tested on all surfaces and features; a short PPO run saves and loads; evaluation statistics |
 
 ## Known limitations
 

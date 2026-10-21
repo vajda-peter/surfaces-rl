@@ -13,7 +13,7 @@ from gymnasium.utils.env_checker import check_env  # noqa: E402
 from surfaces_rl.calibration import calibrate  # noqa: E402
 from surfaces_rl.rl.env import DriveToGoal, Task, observation_labels  # noqa: E402
 from surfaces_rl.rl.scripted import BrakingController  # noqa: E402
-from surfaces_rl.srf import MATERIALS, Step, course  # noqa: E402
+from surfaces_rl.srf import MATERIALS, Step, course, flat  # noqa: E402
 
 NAMES = ("asphalt_dry", "ice", "dry_sand")
 
@@ -111,6 +111,18 @@ def test_standing_still_runs_into_the_time_limit(surfaces):
         steps += 1
     assert truncated and not terminated
     assert steps == round(task.time_limit / task.control_period)
+
+
+def test_several_grounds_are_drawn_per_episode():
+    asphalt = calibrate(MATERIALS["asphalt_dry"], ground=course)
+    grounds = {"flat": flat, "step": functools.partial(course, features=[Step(0.02)])}
+    env = DriveToGoal({"asphalt_dry": asphalt}, ground=grounds)
+    seen = {env.reset(seed=s)[1]["ground"] for s in range(20)}
+    assert seen == {"flat", "step"}
+    env.reset(options={"ground": "step"})
+    assert env.model.geom("surface/step0") is not None
+    env.reset(options={"ground": "flat"})
+    assert env.model.geom("surface/ground") is not None
 
 
 def test_courses_carry_the_material_but_not_the_floor():

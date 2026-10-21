@@ -36,7 +36,7 @@ from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 from surfaces_rl.rl.env import DriveToGoal
-from surfaces_rl.rl.experiments import Experiment, surfaces
+from surfaces_rl.rl.experiments import FLAT, Experiment, surfaces
 
 PROGRESS_FIELDS = ("steps", "seconds", "episodes", "return", "length", "success")
 
@@ -109,8 +109,16 @@ def train(
     steps = experiment.steps if steps is None else steps
     torch.set_num_threads(1)
 
-    train_surfaces = surfaces(experiment.train)
-    make_env = functools.partial(DriveToGoal, train_surfaces, task=experiment.task)
+    # Soils train on flat ground only (Experiment checks it); a rigid
+    # material calibrates the same on any ground.
+    on = FLAT if set(experiment.train_grounds) == {FLAT} else "course"
+    train_surfaces = surfaces(experiment.train, on=on)
+    make_env = functools.partial(
+        DriveToGoal,
+        train_surfaces,
+        ground=experiment.train_ground(),
+        task=experiment.task,
+    )
     venv = make_vec_env(
         make_env,
         n_envs=settings.n_envs,

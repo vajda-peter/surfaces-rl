@@ -86,6 +86,10 @@ brake. `rl/experiments.py` defines three experiments, each with five seeds:
 | `e2_mixture` | 9 surfaces | all 14: 3 held out inside the range of the training surfaces' friction and rolling resistance (interpolation), 2 outside it (extrapolation) |
 | `e2_all` | all 14 surfaces | all 14, the reference for E2 |
 
+Every agent is also tested on dry asphalt with one terrain feature between
+the start and the goal (a step, a slope, rough ground, a pothole, a gap),
+none of which it saw in training.
+
 ```bash
 uv sync --extra rl                                  # gymnasium, stable-baselines3, torch (CPU)
 uv run surfaces-rl train --experiment e1_asphalt    # 5 runs; one takes ~10 min on 8 cores

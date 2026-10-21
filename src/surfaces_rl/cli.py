@@ -400,49 +400,50 @@ def evaluate_experiment(experiment: "Experiment", seeds: tuple[int, ...]) -> int
             for s in trained
         ]
         baselines = {
-            label: pool.submit(
-                ev.evaluate_baseline, label, experiment.test, experiment.task
-            )
+            label: pool.submit(ev.evaluate_baseline, label, experiment.name)
             for label in ev.BASELINES
         }
         runs = [r.result() for r in runs]
         baselines = {k: v.result() for k, v in baselines.items()}
 
-    summary = ev.summarize(runs, experiment.test)
-    reference = {k: ev.summarize([v], experiment.test) for k, v in baselines.items()}
+    conditions = experiment.conditions()
+    summary = ev.summarize(runs, conditions)
+    reference = {k: ev.summarize([v], conditions) for k, v in baselines.items()}
     print(
         f"{experiment.name}, {experiment.title}: {len(runs)} runs (seeds "
-        f"{', '.join(map(str, trained))}), {ev.EPISODES} goals per surface"
+        f"{', '.join(map(str, trained))}), {ev.EPISODES} goals per condition"
     )
     print(
         "PPO: mean over runs [95 % bootstrap CI]. Baselines: braking for "
         + " and ".join(f"{a} m/s^2" for a in ev.BASELINES.values())
     )
     print(
-        f"{'surface':<13} {'set':<13} {'success':^17} {'time to goal (s)':^19} "
+        f"{'condition':<21} {'set':<13} {'success':^17} {'time to goal (s)':^19} "
         f"{'overshoot':>9} | {'late':^11} | {'early':^11}"
     )
-    for name in experiment.test:
-        m = summary[name]
+    for condition in conditions:
+        m = summary[condition]
+        surface, ground = condition
+        label = surface if ground == "flat" else f"{surface} + {ground}"
         cells = [
-            f"{name:<13} {experiment.group(name):<13}",
+            f"{label:<21} {experiment.group(*condition):<13}",
             _estimate(m["success"], "{:>4.0%}"),
             _estimate(m["time"], "{:>5.2f}"),
             f"{m['overshoot'].mean:>8.2f}m",
         ]
-        for label in ev.BASELINES:
-            b = reference[label][name]
+        for baseline in ev.BASELINES:
+            b = reference[baseline][condition]
             time_ = "    -" if math.isnan(b["time"].mean) else f"{b['time'].mean:>5.2f}"
             cells.append(f"| {b['success'].mean:>4.0%} {time_}s")
         print(" ".join(cells))
-    groups = sorted({experiment.group(n) for n in experiment.test})
+    groups = sorted({experiment.group(*c) for c in conditions})
     if len(groups) > 1:
-        print("mean over the surfaces of each set:")
+        print("mean over the conditions of each set:")
         for group in groups:
-            names = [n for n in experiment.test if experiment.group(n) == group]
-            g = ev.summarize_group(runs, names)
+            members = [c for c in conditions if experiment.group(*c) == group]
+            g = ev.summarize_group(runs, members)
             print(
-                f"{'':<13} {group:<13} {_estimate(g['success'], '{:>4.0%}')} "
+                f"{'':<21} {group:<13} {_estimate(g['success'], '{:>4.0%}')} "
                 f"{_estimate(g['time'], '{:>5.2f}')} {g['overshoot'].mean:>8.2f}m"
             )
     return 0

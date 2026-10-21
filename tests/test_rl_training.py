@@ -15,8 +15,10 @@ from surfaces_rl.rl.experiments import (  # noqa: E402
     ALL,
     EXPERIMENTS,
     EXTRAPOLATION,
+    FEATURES,
     INTERPOLATION,
     MIXTURE,
+    Experiment,
     surfaces,
 )
 from surfaces_rl.rl.train import PPOSettings, load, train  # noqa: E402
@@ -43,11 +45,22 @@ def test_held_out_surfaces_interpolate_or_extrapolate():
 
 
 def test_every_experiment_tests_on_the_whole_library():
+    """Every surface on flat ground and every feature on dry asphalt."""
+    expected = [(s, "flat") for s in ALL] + [("asphalt_dry", f) for f in FEATURES]
     for e in EXPERIMENTS.values():
-        assert set(e.train) <= set(e.test) == set(ALL)
+        assert e.conditions() == expected
         assert e.group(e.train[0]) == "train"
-    e2 = EXPERIMENTS["e2_mixture"]
+    e1, e2 = EXPERIMENTS["e1_asphalt"], EXPERIMENTS["e2_mixture"]
     assert e2.group("ice") == "extrapolation" and e2.group("clay") == "interpolation"
+    assert e1.group("asphalt_dry", "gap") == "features"
+    with_features = Experiment("x", "x", train=("asphalt_dry",), train_grounds=("gap",))
+    assert with_features.group("asphalt_dry", "gap") == "train"
+
+
+def test_soils_are_not_trained_on_feature_courses():
+    """A soil's softness is calibrated for one geometry, plane or box track."""
+    with pytest.raises(ValueError, match="flat ground only"):
+        Experiment("x", "x", train=("dry_sand",), train_grounds=("flat", "step"))
 
 
 def test_bootstrap_interval():
@@ -57,8 +70,10 @@ def test_bootstrap_interval():
     assert ev.bootstrap([math.nan]).runs == 0
 
 
-def episode(surface: str, success: bool, time: float, overshoot: float = 0.0):
-    return ev.Episode(surface, 3.0, 0.0, success, "", time, 0.1, overshoot, 1.0)
+def episode(
+    surface: str, success: bool, time: float, overshoot: float = 0.0, ground="flat"
+):
+    return ev.Episode(surface, 3.0, 0.0, success, "", time, 0.1, overshoot, 1.0, ground)
 
 
 def test_time_to_goal_counts_only_successes():
@@ -69,21 +84,33 @@ def test_time_to_goal_counts_only_successes():
 
 
 def test_summaries_over_runs_and_groups():
+    ice, sand, gap = ("ice", "flat"), ("dry_sand", "flat"), ("asphalt_dry", "gap")
     runs = [
         [episode("ice", True, 4.0), episode("dry_sand", False, 15.0)],
         [episode("ice", False, 15.0), episode("dry_sand", False, 15.0)],
     ]
-    summary = ev.summarize(runs, ["ice", "dry_sand"])
-    assert summary["ice"]["success"].mean == 0.5
-    assert summary["dry_sand"]["time"].runs == 0  # no run ever succeeded
-    group = ev.summarize_group(runs, ["ice", "dry_sand"])
+    runs[0].append(episode("asphalt_dry", True, 3.0, ground="gap"))
+    runs[1].append(episode("asphalt_dry", True, 3.5, ground="gap"))
+    summary = ev.summarize(runs, [ice, sand, gap])
+    assert summary[ice]["success"].mean == 0.5
+    assert summary[sand]["time"].runs == 0  # no run ever succeeded
+    assert summary[gap]["time"].mean == 3.25
+    group = ev.summarize_group(runs, [ice, sand])
     assert group["success"].mean == 0.25 and group["time"].mean == 4.0
 
 
 def test_episodes_survive_the_csv(tmp_path):
-    run = [episode("ice", True, 4.0, 0.2), episode("gravel", False, 15.0)]
+    run = [
+        episode("ice", True, 4.0, 0.2),
+        episode("asphalt_dry", False, 15.0, ground="gap"),
+    ]
     ev.write_csv(run, tmp_path / "eval.csv")
     assert ev.read_csv(tmp_path / "eval.csv") == run
+    # Files from before terrain features were evaluated have no ground column.
+    lines = (tmp_path / "eval.csv").read_text().splitlines()
+    old = [",".join(line.split(",")[:-1]) for line in lines[:2]]
+    (tmp_path / "old.csv").write_text("\n".join(old) + "\n")
+    assert ev.read_csv(tmp_path / "old.csv") == run[:1]
 
 
 def test_every_policy_gets_the_same_goals():

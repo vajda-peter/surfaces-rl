@@ -1,14 +1,16 @@
-"""Figures and the results table for the thesis chapter on the RL evaluation.
+"""Figures and the results tables for the thesis chapter on the RL evaluation.
 
-    uv run surfaces-rl train --experiment e1_asphalt      # and e2_mixture, e2_all
+    uv run surfaces-rl train --experiment e1_asphalt      # and e2_mixture, ...
     uv run surfaces-rl evaluate --experiment e1_asphalt   # writes eval.csv per run
     uv run --group thesis --extra rl python scripts/rl_figures.py --out results/figures
 
 Reads the runs in results/rl/ and writes:
 
-    rl_learning.pdf   success rate of the training episodes over training
-    rl_surfaces.pdf   success rate and time to goal on every test surface
-    rl_table.tex      the same per surface, next to the scripted baselines
+    rl_learning.pdf        success rate of the training episodes over training
+    rl_surfaces.pdf        success rate and time to goal on every surface
+    rl_features.pdf        the same for every terrain feature on dry asphalt
+    rl_table.tex           per surface, next to the scripted baselines
+    rl_features_table.tex  per terrain feature, next to the scripted baselines
 
 Surfaces are listed rigid first, by falling friction, then soils, by rising
 rolling resistance: the order of the two ways the surface makes a policy
@@ -27,8 +29,15 @@ from matplotlib.ticker import PercentFormatter
 
 from surfaces_rl.calibration import wheel_contact
 from surfaces_rl.rl import evaluate as ev
-from surfaces_rl.rl.experiments import EXPERIMENTS, RESULTS
-from surfaces_rl.srf import MATERIALS
+from surfaces_rl.rl.experiments import (
+    EXPERIMENTS,
+    FEATURE_SURFACE,
+    FEATURES,
+    FLAT,
+    RESULTS,
+    Condition,
+)
+from surfaces_rl.srf import MATERIALS, Gap, Pothole, Rough, Slope, Step
 
 SHOWN = {  # experiment: (colour, legend label)
     "e1_asphalt": (BLUE, "E1: dry asphalt"),
@@ -36,6 +45,7 @@ SHOWN = {  # experiment: (colour, legend label)
     "e2_all": (AQUA, "E2-all: all 14"),
 }
 HELD_OUT = EXPERIMENTS["e2_mixture"]  # whose held-out surfaces are marked
+BASELINE_HEADERS = {"braking_late": "late", "braking_early": "early"}
 
 
 def surface_order() -> list[str]:
@@ -46,6 +56,15 @@ def surface_order() -> list[str]:
     rigid.sort(key=lambda n: -targets[n].friction)
     soils.sort(key=lambda n: targets[n].rolling_resistance)
     return rigid + soils
+
+
+def describe(feature: str) -> str:
+    """'step 2.5 cm', 'slope 12°, 8 cm', ... for row labels."""
+    f = FEATURES[feature]
+    if isinstance(f, Slope):
+        return f"slope {math.degrees(f.angle):.0f}°, {f.height * 100:g} cm"
+    size = {Step: "height", Rough: "height", Pothole: "depth", Gap: "width"}
+    return f"{feature} {getattr(f, size[type(f)]) * 100:g} cm"
 
 
 def run_dirs(experiment: str, root: Path) -> list[Path]:
@@ -87,52 +106,61 @@ def fig_learning(out: Path, root: Path) -> None:
         ax.fill_between(
             steps, success.min(0), success.max(0), color=color, alpha=0.1, linewidth=0
         )
-        ax.plot(
-            steps,
-            success.mean(0),
-            color=color,
-            label=f"{label} ({len(curves)} run{'s' if len(curves) > 1 else ''})",
-        )
+        runs = f"{len(curves)} run{'s' if len(curves) > 1 else ''}"
+        ax.plot(steps, success.mean(0), color=color, label=f"{label} ({runs})")
     ax.set_xlim(left=0)
     ax.set_ylim(0, 1.02)
     ax.yaxis.set_major_formatter(PercentFormatter(1.0))
     ax.set_xlabel("environment steps (millions)")
     ax.set_ylabel("training success rate")
-    ax.legend(loc="lower right")
+    ax.legend(loc="lower right", fontsize=8)
     fig.tight_layout()
     fig.savefig(out / "rl_learning.pdf")
     plt.close(fig)
 
 
-def fig_surfaces(out: Path, root: Path, order: list[str]) -> None:
-    """Success rate and time to goal per surface: mean and 95 % CI over runs."""
+def dot_plot(
+    path: Path,
+    root: Path,
+    conditions: list[Condition],
+    labels: list[str],
+    experiments: tuple[str, ...],
+    tags: dict[Condition, str] | None = None,
+) -> None:
+    """Success rate (left) and time to goal (right) per condition: one dot per
+    experiment, the mean over runs, with its 95 % interval. Conditions with
+    a tag are shaded and labelled at the right edge."""
+    tags = tags or {}
+    row_height = 0.19 if len(experiments) <= 3 else 0.25  # in
+    height = 1.0 + row_height * len(conditions)
     fig, (left, right) = plt.subplots(
-        1, 2, figsize=(WIDTH, 3.6), sharey=True, gridspec_kw={"wspace": 0.18}
+        1, 2, figsize=(WIDTH, height), sharey=True, gridspec_kw={"wspace": 0.18}
     )
-    rows = np.arange(len(order))[::-1]  # first surface on top
-    offsets = dict(zip(SHOWN, (0.22, 0.0, -0.22)))
-    for row, name in zip(rows, order):
-        if HELD_OUT.group(name) != "train":
+    rows = np.arange(len(conditions))[::-1]  # first condition on top
+    spread = 0.22 if len(experiments) <= 3 else 0.3
+    offsets = dict(zip(experiments, np.linspace(spread, -spread, len(experiments))))
+    for row, condition in zip(rows, conditions):
+        if condition in tags:
             for ax in (left, right):
                 ax.axhspan(row - 0.45, row + 0.45, color=GRID, alpha=0.6, linewidth=0)
-            tag = "interp." if HELD_OUT.group(name) == "interpolation" else "extrap."
             right.text(
                 1.02,
                 row,
-                tag,
+                tags[condition],
                 transform=right.get_yaxis_transform(),
                 va="center",
                 fontsize=7,
                 color=MUTED,
             )
-    for name, (color, label) in SHOWN.items():
+    for name in experiments:
+        color, label = SHOWN[name]
         runs = evaluated_runs(name, root)
         if not runs:
             continue
-        summary = ev.summarize(runs, order)
+        summary = ev.summarize(runs, conditions)
         for ax, metric in ((left, "success"), (right, "time")):
-            for row, surface in zip(rows, order):
-                e = summary[surface][metric]
+            for row, condition in zip(rows, conditions):
+                e = summary[condition][metric]
                 if e.runs == 0:
                     continue
                 y = row + offsets[name]
@@ -144,7 +172,7 @@ def fig_surfaces(out: Path, root: Path, order: list[str]) -> None:
                     color=color,
                     markeredgecolor="white",
                     markeredgewidth=0.8,
-                    label=label if surface == order[0] else None,
+                    label=label if condition == conditions[0] else None,
                 )
     left.set_xlim(-0.03, 1.03)
     left.set_xticks([0, 0.5, 1])
@@ -153,84 +181,83 @@ def fig_surfaces(out: Path, root: Path, order: list[str]) -> None:
     right.set_xlim(0, right.get_xlim()[1] * 1.05)
     right.xaxis.set_major_locator(plt.MaxNLocator(4, integer=True))
     right.set_xlabel("time to goal (s)")
-    left.set_yticks(rows, [n.replace("_", " ") for n in order])
+    left.set_yticks(rows, labels)
     for ax in (left, right):
         ax.grid(axis="y", visible=False)
         ax.tick_params(axis="y", length=0)
-    left.legend(
-        loc="upper center",
-        bbox_to_anchor=(1.0, 1.13),
-        ncol=3,
-        fontsize=8,
-        handletextpad=0.3,
-        columnspacing=1.0,
+    if left.get_legend_handles_labels()[0]:
+        left.legend(
+            loc="lower center",
+            bbox_to_anchor=(1.0, 1.0),
+            ncol=min(len(experiments), 3),
+            fontsize=8,
+            handletextpad=0.3,
+            columnspacing=1.0,
+        )
+    top = 0.55 if len(experiments) <= 3 else 0.75  # in, room for the legend
+    fig.subplots_adjust(
+        left=0.24, right=0.9, top=1 - top / height, bottom=0.45 / height
     )
-    fig.subplots_adjust(left=0.2, right=0.9, top=0.9, bottom=0.12)
-    fig.savefig(out / "rl_surfaces.pdf")
+    fig.savefig(path)
     plt.close(fig)
 
 
-def latex_table(out: Path, root: Path, order: list[str]) -> None:
-    """Per surface: success (%) and time to goal (s) of every experiment and baseline."""
-    wheel = wheel_contact()
-    columns = []  # (header, {surface: {metric: value}})
-    for name, (_, label) in SHOWN.items():
+def latex_table(
+    path: Path,
+    root: Path,
+    conditions: list[Condition],
+    labels: list[str],
+    experiments: tuple[str, ...],
+    caption: str,
+    label: str,
+) -> None:
+    """Success (%) and time to goal (s) per condition, for every experiment
+    (mean over runs) and both baselines."""
+    columns = []  # (header, {condition: {metric: Estimate}})
+    for name in experiments:
         runs = evaluated_runs(name, root)
         if runs:
-            s = ev.summarize(runs, order)
             columns.append(
-                (
-                    label.split(":")[0],
-                    {n: {m: s[n][m].mean for m in ("success", "time")} for n in order},
-                )
+                (SHOWN[name][1].split(":")[0], ev.summarize(runs, conditions))
             )
-    for label in ev.BASELINES:
-        path = root / "baselines" / f"{label}.csv"
-        if path.exists():
-            s = ev.summarize([ev.read_csv(path)], order)
-            header = "late" if label == "braking_late" else "early"
-            columns.append(
-                (
-                    header,
-                    {n: {m: s[n][m].mean for m in ("success", "time")} for n in order},
-                )
-            )
+    for baseline, header in BASELINE_HEADERS.items():
+        csv_path = root / "baselines" / f"{baseline}.csv"
+        if csv_path.exists():
+            columns.append((header, ev.summarize([ev.read_csv(csv_path)], conditions)))
 
     def cell(value: float, fmt: str) -> str:
         return "--" if math.isnan(value) else fmt.format(value)
 
-    marks = {"interpolation": "$^\\dagger$", "extrapolation": "$^\\ddagger$"}
     lines = []
-    for n in order:
-        t = MATERIALS[n].targets(wheel)
-        surface = n.replace("_", r"\_") + marks.get(HELD_OUT.group(n), "")
-        cells = [surface, f"{t.friction:.2f}", f"{t.rolling_resistance:.3f}"]
-        for _, values in columns:
+    for condition, text in zip(conditions, labels):
+        cells = [text]
+        for _, s in columns:
             cells += [
-                cell(100 * values[n]["success"], "{:.0f}"),
-                cell(values[n]["time"], "{:.1f}"),
+                cell(100 * s[condition]["success"].mean, "{:.0f}"),
+                cell(s[condition]["time"].mean, "{:.1f}"),
             ]
         lines.append(" & ".join(cells) + r" \\")
     groups = " & ".join(f"\\multicolumn{{2}}{{c}}{{{h}}}" for h, _ in columns)
     rules = "".join(
-        f"\\cmidrule(lr){{{4 + 2 * i}-{5 + 2 * i}}}" for i in range(len(columns))
+        f"\\cmidrule(lr){{{2 + 2 * i}-{3 + 2 * i}}}" for i in range(len(columns))
     )
     sub = " & ".join(["succ.", "time"] * len(columns))
-    (out / "rl_table.tex").write_text(
+    path.write_text(
         "% Generated by scripts/rl_figures.py -- do not edit by hand.\n"
         "\\begin{table}[ht]\n\\centering\\footnotesize\\setlength{\\tabcolsep}{3pt}\n"
-        f"\\begin{{tabular}}{{lrr{'rr' * len(columns)}}}\n\\toprule\n"
-        f" & & & {groups} \\\\\n{rules}\n"
-        f"surface & $\\mu$ & $C_{{rr}}$ & {sub} \\\\\n\\midrule\n"
-        + "\n".join(lines)
-        + "\n\\bottomrule\n\\end{tabular}\n"
-        "\\caption{Success rate (\\%) and mean time to goal (s) on every surface, "
-        f"over {ev.EPISODES} goals per surface and the mean of all runs. E1, E2 and "
-        "E2-all are PPO; late and early are the braking controllers that assume "
-        "3.5 and 0.6\\,m/s$^2$. $^\\dagger$/$^\\ddagger$: held out of the E2 mixture "
-        "for interpolation/extrapolation.}\n"
-        "\\label{tab:rl-results}\n\\end{table}\n"
+        f"\\begin{{tabular}}{{l{'rr' * len(columns)}}}\n\\toprule\n"
+        f" & {groups} \\\\\n{rules}\n"
+        f" & {sub} \\\\\n\\midrule\n" + "\n".join(lines) + "\n\\bottomrule\n"
+        "\\end{tabular}\n"
+        f"\\caption{{{caption} Success rate (\\%) and mean time to goal (s), over "
+        f"{ev.EPISODES} goals per row and, for PPO, the mean of all runs. Late and "
+        "early are the braking controllers that assume 3.5 and 0.6\\,m/s$^2$.}\n"
+        f"\\label{{{label}}}\n\\end{{table}}\n"
     )
+
+
+def tex(text: str) -> str:
+    return text.replace("_", r"\_").replace("°", r"$^\circ$")
 
 
 def main() -> None:
@@ -238,12 +265,51 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("results/figures"))
     parser.add_argument("--results", type=Path, default=RESULTS)
     args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
+    out, root = args.out, args.results
+    out.mkdir(parents=True, exist_ok=True)
+
     order = surface_order()
-    fig_learning(args.out, args.results)
-    fig_surfaces(args.out, args.results, order)
-    latex_table(args.out, args.results, order)
-    print(f"wrote figures and table to {args.out}")
+    on_surfaces = [(s, FLAT) for s in order]
+    tags = {
+        (s, FLAT): "interp." if HELD_OUT.group(s) == "interpolation" else "extrap."
+        for s in order
+        if HELD_OUT.group(s) not in ("train", "test")
+    }
+    marks = {"interpolation": "$^\\dagger$", "extrapolation": "$^\\ddagger$"}
+    on_features = [(FEATURE_SURFACE, FLAT)] + [(FEATURE_SURFACE, f) for f in FEATURES]
+    feature_labels = ["flat"] + [describe(f) for f in FEATURES]
+
+    fig_learning(out, root)
+    dot_plot(
+        out / "rl_surfaces.pdf",
+        root,
+        on_surfaces,
+        [s.replace("_", " ") for s in order],
+        tuple(SHOWN),
+        tags,
+    )
+    dot_plot(out / "rl_features.pdf", root, on_features, feature_labels, tuple(SHOWN))
+    latex_table(
+        out / "rl_table.tex",
+        root,
+        on_surfaces,
+        [tex(s) + marks.get(HELD_OUT.group(s), "") for s in order],
+        tuple(SHOWN),
+        "The RL agents on every surface, on flat ground. $^\\dagger$/$^\\ddagger$: "
+        "held out of the E2 mixture for interpolation/extrapolation.",
+        "tab:rl-surfaces",
+    )
+    latex_table(
+        out / "rl_features_table.tex",
+        root,
+        on_features,
+        [tex(label) for label in feature_labels],
+        tuple(SHOWN),
+        "The RL agents on dry asphalt with one terrain feature between the start "
+        "and the goal. No agent saw a feature in training.",
+        "tab:rl-features",
+    )
+    print(f"wrote figures and tables to {out}")
 
 
 if __name__ == "__main__":

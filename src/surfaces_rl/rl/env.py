@@ -17,12 +17,15 @@ makes the agent decide when to brake, and that depends on the ground: from
 snow and 1.2 m on ice, while on dry sand it never gets faster than 0.35 m/s
 and stops within 3 cm.
 
-Episodes do not recompile the scene. It is compiled once, and the drawn
-surface's contact parameters are written into the compiled model's ground
-geoms, which gives the same simulation as compiling the scene with that
-material (tests/test_rl_env.py checks it). The car starts settled into the
-ground: the first time a surface is used, the car rests on it for SETTLE
-seconds and the state is cached.
+The ground can be flat or a course with terrain features, and several
+grounds can be drawn from too, e.g. a step, a slope and flat ground.
+
+Episodes do not recompile the scene. Each ground is compiled once, and the
+drawn surface's contact parameters are written into the compiled model's
+ground geoms, which gives the same simulation as compiling the scene with
+that material (tests/test_rl_env.py checks it). The car starts settled into
+the ground: the first time a surface is used on a ground, the car rests on
+it for SETTLE seconds and the state is cached.
 
 Reward per control step:
 
@@ -41,7 +44,7 @@ closer, so it does not have to stumble on the success bonus by chance.
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Self
 
 import gymnasium as gym
 import mujoco
@@ -100,6 +103,42 @@ def observation_labels() -> tuple[str, ...]:
     )
 
 
+@dataclass(frozen=True)
+class _Scene:
+    """One ground compiled with the car on it, and the ids the env reads."""
+
+    model: mujoco.MjModel
+    data: mujoco.MjData
+    ground_geoms: list[int]
+    throttle: int
+    steer: int
+    steer_qpos: int
+    wheel_qvel: list[int]
+
+    @classmethod
+    def build(cls, ground: mujoco.MjSpec, car: CarParams) -> Self:
+        model = build_scene(ground, build_car(car)).compile()
+        # Every surface geom carries the material, except the floor plane of
+        # a course that only catches falls.
+        geoms = [
+            g
+            for g in range(model.ngeom)
+            if model.geom(g).name.startswith("surface/")
+            and model.geom(g).name != "surface/floor"
+        ]
+        return cls(
+            model=model,
+            data=mujoco.MjData(model),
+            ground_geoms=geoms,
+            throttle=model.actuator("car/throttle").id,
+            steer=model.actuator("car/steer").id,
+            steer_qpos=int(model.jnt_qposadr[model.joint("car/steer_left").id]),
+            wheel_qvel=[
+                int(model.jnt_dofadr[model.joint(f"car/{w}_spin").id]) for w in WHEELS
+            ],
+        )
+
+
 class DriveToGoal(gym.Env):
     """Stop the car at a goal on a surface drawn from `surfaces` every episode.
 
@@ -108,11 +147,14 @@ class DriveToGoal(gym.Env):
     ground: builds the ground from a contact material; `flat` by default, or
         e.g. `functools.partial(course, features=[Step(0.02)])`. Soft soils
         must be calibrated on the same kind of ground (see `calibration`).
+        A mapping name -> builder makes every episode draw a ground too;
+        `reset(options={"ground": name})` picks one instead.
     task: episode layout, success criterion and reward.
 
     `reset(options={"goal": (x, y)})` places the goal instead of drawing it.
-    `info` reports the surface, whether the car succeeded or failed, the
-    distance to the goal and how far it drove past it ("overshoot").
+    `info` reports the surface and ground, whether the car succeeded or
+    failed, the distance to the goal and how far it drove past it
+    ("overshoot").
     """
 
     metadata = {"render_modes": ["rgb_array"]}
@@ -120,7 +162,7 @@ class DriveToGoal(gym.Env):
     def __init__(
         self,
         surfaces: Mapping[str, ContactMaterial],
-        ground: Ground = flat,
+        ground: Ground | Mapping[str, Ground] = flat,
         task: Task = Task(),
         car: CarParams = CarParams(),
         render_mode: str | None = None,
@@ -132,28 +174,20 @@ class DriveToGoal(gym.Env):
         self.task, self.car = task, car
         self.render_mode = render_mode
 
+        grounds = dict(ground) if isinstance(ground, Mapping) else {"default": ground}
+        if not grounds:
+            raise ValueError("need at least one ground")
+        self.grounds = list(grounds)
         first = self.surfaces[self.names[0]]
-        self.model = build_scene(ground(first), build_car(car)).compile()
-        self.data = mujoco.MjData(self.model)
+        self._scenes = {
+            name: _Scene.build(build(first), car) for name, build in grounds.items()
+        }
+        self._use(self.grounds[0])
         self._substeps = round(task.control_period / self.model.opt.timestep)
         if self._substeps < 1:
             raise ValueError("control period is shorter than the time step")
-        # Every surface geom carries the material, except the floor plane of
-        # a course that only catches falls.
-        self.ground_geoms = [
-            g
-            for g in range(self.model.ngeom)
-            if self.model.geom(g).name.startswith("surface/")
-            and self.model.geom(g).name != "surface/floor"
-        ]
-        self._throttle = self.model.actuator("car/throttle").id
-        self._steer = self.model.actuator("car/steer").id
-        self._steer_qpos = self.model.jnt_qposadr[self.model.joint("car/steer_left").id]
-        self._wheel_qvel = [
-            self.model.jnt_dofadr[self.model.joint(f"car/{w}_spin").id] for w in WHEELS
-        ]
-        self._settled: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-        self._renderer: mujoco.Renderer | None = None
+        self._settled: dict[tuple[str, str], tuple[np.ndarray, np.ndarray]] = {}
+        self._renderers: dict[str, mujoco.Renderer] = {}
 
         self.observation_space = gym.spaces.Box(
             -np.inf, np.inf, (len(observation_labels()),), np.float32
@@ -180,6 +214,10 @@ class DriveToGoal(gym.Env):
             options.get("surface")
             or self.names[int(self.np_random.integers(len(self.names)))]
         )
+        ground = options.get("ground")
+        if ground is None and len(self.grounds) > 1:
+            ground = self.grounds[int(self.np_random.integers(len(self.grounds)))]
+        self._use(ground or self.grounds[0])
         if "goal" in options:
             self.goal = np.asarray(options["goal"], dtype=float)
         else:
@@ -191,7 +229,7 @@ class DriveToGoal(gym.Env):
             )
 
         self._apply(self.surfaces[self.surface])
-        qpos, qvel = self._settled_state(self.surface)
+        qpos, qvel = self._settled_state()
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:], self.data.qvel[:] = qpos, qvel
         mujoco.mj_forward(self.model, self.data)
@@ -207,8 +245,8 @@ class DriveToGoal(gym.Env):
         self, action: np.ndarray
     ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         action = np.clip(np.asarray(action, dtype=float), -1.0, 1.0)
-        self.data.ctrl[self._throttle] = action[0]
-        self.data.ctrl[self._steer] = action[1] * self.car.max_steer
+        self.data.ctrl[self._scene.throttle] = action[0]
+        self.data.ctrl[self._scene.steer] = action[1] * self.car.max_steer
         self._previous_speed = self._forward_speed()
         mujoco.mj_step(self.model, self.data, nstep=self._substeps)
         self._previous_action = action
@@ -242,17 +280,24 @@ class DriveToGoal(gym.Env):
     def render(self) -> np.ndarray | None:
         if self.render_mode != "rgb_array":
             return None
-        if self._renderer is None:
-            self._renderer = mujoco.Renderer(self.model, 360, 480)
-        self._renderer.update_scene(self.data, camera="car/chase")
-        return self._renderer.render()
+        if self.ground not in self._renderers:
+            self._renderers[self.ground] = mujoco.Renderer(self.model, 360, 480)
+        renderer = self._renderers[self.ground]
+        renderer.update_scene(self.data, camera="car/chase")
+        return renderer.render()
 
     def close(self) -> None:
-        if self._renderer is not None:
-            self._renderer.close()
-            self._renderer = None
+        for renderer in self._renderers.values():
+            renderer.close()
+        self._renderers.clear()
 
     # ------------------------------------------------------------ helpers
+
+    def _use(self, ground: str) -> None:
+        """Make `ground`'s compiled scene the one the env steps."""
+        self.ground, self._scene = ground, self._scenes[ground]
+        self.model, self.data = self._scene.model, self._scene.data
+        self.ground_geoms = self._scene.ground_geoms
 
     def _apply(self, contact: ContactMaterial) -> None:
         """Write a contact material into every ground geom of the compiled model."""
@@ -262,15 +307,16 @@ class DriveToGoal(gym.Env):
             self.model.geom_solimp[g] = contact.solimp
             self.model.geom_condim[g] = contact.condim
 
-    def _settled_state(self, name: str) -> tuple[np.ndarray, np.ndarray]:
-        """The car at rest on surface `name`, after sinking in (cached)."""
-        if name not in self._settled:
+    def _settled_state(self) -> tuple[np.ndarray, np.ndarray]:
+        """The car at rest on the current ground and surface (cached)."""
+        key = (self.ground, self.surface)
+        if key not in self._settled:
             mujoco.mj_resetData(self.model, self.data)
             mujoco.mj_step(
                 self.model, self.data, nstep=round(SETTLE / self.model.opt.timestep)
             )
-            self._settled[name] = (self.data.qpos.copy(), self.data.qvel.copy())
-        return self._settled[name]
+            self._settled[key] = (self.data.qpos.copy(), self.data.qvel.copy())
+        return self._settled[key]
 
     def _forward_speed(self) -> float:
         return float(self.data.sensor("car/vel").data[0])
@@ -311,7 +357,7 @@ class DriveToGoal(gym.Env):
             np.array([0.0, 0.0, -1.0]),
             self._inverse_quat(d.sensor("car/quat").data),
         )
-        wheel_speeds = d.qvel[self._wheel_qvel] * self.car.wheel_radius
+        wheel_speeds = d.qvel[self._scene.wheel_qvel] * self.car.wheel_radius
         acceleration = (velocity[0] - self._previous_speed) / self.task.control_period
         obs = np.concatenate(
             [
@@ -319,7 +365,7 @@ class DriveToGoal(gym.Env):
                 velocity[:2] / SPEED_SCALE,
                 [d.sensor("car/gyro").data[2] / YAW_RATE_SCALE],
                 wheel_speeds / SPEED_SCALE,
-                [d.qpos[self._steer_qpos] / self.car.max_steer],
+                [d.qpos[self._scene.steer_qpos] / self.car.max_steer],
                 self._previous_action,
                 [acceleration / ACCELERATION_SCALE],
                 gravity[:2],
@@ -336,6 +382,7 @@ class DriveToGoal(gym.Env):
     def _info(self, success: bool, failure: str | None) -> dict[str, Any]:
         return {
             "surface": self.surface,
+            "ground": self.ground,
             "success": success,
             "failure": failure,
             "time": self.data.time - self._start_time,

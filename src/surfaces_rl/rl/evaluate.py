@@ -1,11 +1,13 @@
 """Evaluate policies on `DriveToGoal`: the protocol behind the thesis results.
 
-Every policy drives the same EPISODES goals on every test surface. The goals
-are drawn once from EVAL_SEED, so two surfaces or two policies differ in
-what they do, not in which goals they got. Learned policies act
-deterministically (the mean of their Gaussian action distribution).
+Every policy drives the same EPISODES goals in every test condition: each
+surface on flat ground and each terrain feature on dry asphalt
+(`Experiment.conditions`). The goals are drawn once from EVAL_SEED, so two
+conditions or two policies differ in what they do, not in which goals they
+got. Learned policies act deterministically (the mean of their Gaussian
+action distribution).
 
-Per run and surface the metrics are:
+Per run and condition the metrics are:
 
     success    share of episodes that ended stopped at the goal
     time       mean time to the goal, over the successful episodes (s)
@@ -13,9 +15,9 @@ Per run and surface the metrics are:
 
 Across runs, `bootstrap` gives the mean and a 95 % percentile bootstrap
 confidence interval over the independent training runs (seeds), as
-recommended by Agarwal et al. (NeurIPS 2021). A group of surfaces (e.g. the
-held-out ones) is summarised the same way, from each run's mean over the
-group.
+recommended by Agarwal et al. (NeurIPS 2021). A group of conditions (e.g.
+the held-out surfaces) is summarised the same way, from each run's mean
+over the group.
 """
 
 import csv
@@ -27,7 +29,15 @@ from pathlib import Path
 import numpy as np
 
 from surfaces_rl.rl.env import DriveToGoal, Ground, Task
-from surfaces_rl.rl.experiments import EXPERIMENTS, RESULTS, surfaces
+from surfaces_rl.rl.experiments import (
+    EXPERIMENTS,
+    FLAT,
+    RESULTS,
+    Condition,
+    Experiment,
+    ground,
+    surfaces,
+)
 from surfaces_rl.rl.scripted import BrakingController
 from surfaces_rl.srf import ContactMaterial, flat
 
@@ -49,6 +59,11 @@ class Episode:
     distance: float  # m from the goal at the end
     overshoot: float  # m driven past the goal
     ret: float  # undiscounted return
+    ground: str = FLAT  # "flat" or the terrain feature driven over
+
+    @property
+    def condition(self) -> Condition:
+        return self.surface, self.ground
 
 
 def goals(
@@ -71,6 +86,7 @@ def evaluate(
     episodes: int = EPISODES,
     seed: int = EVAL_SEED,
     ground: Ground = flat,
+    ground_name: str = FLAT,
 ) -> list[Episode]:
     """Drive the evaluation goals on every surface in `surfaces`, in order."""
     env = DriveToGoal(surfaces, ground=ground, task=task)
@@ -96,6 +112,7 @@ def evaluate(
                     distance=float(info["distance"]),
                     overshoot=float(info["overshoot"]),
                     ret=float(ret),
+                    ground=ground_name,
                 )
             )
     env.close()
@@ -107,15 +124,34 @@ def deterministic(model) -> Policy:
     return lambda obs: model.predict(obs, deterministic=True)[0]
 
 
+def evaluate_conditions(policy: Policy, experiment: Experiment) -> list[Episode]:
+    """Drive the evaluation goals in every test condition of `experiment`."""
+    episodes = evaluate(policy, surfaces(experiment.test), experiment.task)
+    by_ground: dict[str, list[str]] = {}
+    for surface, name in experiment.conditions():
+        if name != FLAT:
+            by_ground.setdefault(name, []).append(surface)
+    for name, names in by_ground.items():
+        episodes += evaluate(
+            policy,
+            surfaces(tuple(names), on=name),
+            experiment.task,
+            ground=ground(name),
+            ground_name=name,
+        )
+    return episodes
+
+
 def evaluate_run(run_dir: Path, experiment: str) -> list[Episode]:
-    """Evaluate one trained run of `experiment` on its test surfaces.
+    """Evaluate one trained run of `experiment` in all its test conditions.
 
     Writes the episodes to eval.csv next to model.zip, for the figures.
     """
     from surfaces_rl.rl.train import load
 
-    e = EXPERIMENTS[experiment]
-    episodes = evaluate(deterministic(load(run_dir)), surfaces(e.test), e.task)
+    episodes = evaluate_conditions(
+        deterministic(load(run_dir)), EXPERIMENTS[experiment]
+    )
     write_csv(episodes, run_dir / "eval.csv")
     return episodes
 
@@ -126,11 +162,12 @@ BASELINES = {"braking_late": 3.5, "braking_early": 0.6}
 
 
 def evaluate_baseline(
-    label: str, names: Sequence[str], task: Task = Task(), root: Path = RESULTS
+    label: str, experiment: str, root: Path = RESULTS
 ) -> list[Episode]:
-    """Evaluate a BASELINES controller; writes results/rl/baselines/<label>.csv."""
+    """Evaluate a BASELINES controller in the test conditions of `experiment`;
+    writes results/rl/baselines/<label>.csv."""
     controller = BrakingController(BASELINES[label])
-    episodes = evaluate(controller, surfaces(tuple(names)), task)
+    episodes = evaluate_conditions(controller, EXPERIMENTS[experiment])
     (root / "baselines").mkdir(parents=True, exist_ok=True)
     write_csv(episodes, root / "baselines" / f"{label}.csv")
     return episodes
@@ -158,7 +195,9 @@ def read_csv(path: Path) -> list[Episode]:
 
 
 def metrics(episodes: Sequence[Episode]) -> dict[str, float]:
-    """The METRICS of one run on one surface; time is NaN without a success."""
+    """The METRICS of one run in one condition; time is NaN without a success."""
+    if not episodes:  # e.g. a condition added after the run was evaluated
+        return dict.fromkeys(METRICS, math.nan)
     times = [e.time for e in episodes if e.success]
     return {
         "success": float(np.mean([e.success for e in episodes])),
@@ -189,23 +228,23 @@ def bootstrap(
 
 
 def summarize(
-    runs: Sequence[Sequence[Episode]], surfaces: Sequence[str]
-) -> dict[str, dict[str, Estimate]]:
-    """{surface: {metric: Estimate over runs}} for every surface in `surfaces`."""
+    runs: Sequence[Sequence[Episode]], conditions: Sequence[Condition]
+) -> dict[Condition, dict[str, Estimate]]:
+    """{condition: {metric: Estimate over runs}} for every one of `conditions`."""
     out = {}
-    for name in surfaces:
-        per_run = [metrics([e for e in run if e.surface == name]) for run in runs]
-        out[name] = {m: bootstrap([r[m] for r in per_run]) for m in METRICS}
+    for c in conditions:
+        per_run = [metrics([e for e in run if e.condition == c]) for run in runs]
+        out[c] = {m: bootstrap([r[m] for r in per_run]) for m in METRICS}
     return out
 
 
 def summarize_group(
-    runs: Sequence[Sequence[Episode]], surfaces: Sequence[str]
+    runs: Sequence[Sequence[Episode]], conditions: Sequence[Condition]
 ) -> dict[str, Estimate]:
-    """Each run's mean over `surfaces`, summarised over runs."""
+    """Each run's mean over `conditions`, summarised over runs."""
     per_run = []
     for run in runs:
-        rows = [metrics([e for e in run if e.surface == name]) for name in surfaces]
+        rows = [metrics([e for e in run if e.condition == c]) for c in conditions]
         per_run.append({m: _mean([r[m] for r in rows]) for m in METRICS})
     return {m: bootstrap([r[m] for r in per_run]) for m in METRICS}
 
