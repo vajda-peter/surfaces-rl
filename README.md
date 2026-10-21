@@ -73,6 +73,32 @@ potholes. `traversability.py` drives the car over them and measures the
 largest feature it gets past, e.g. on dry asphalt a 32 mm step (0.63 of
 the wheel radius) and a 19° slope (the car's breakover angle).
 
+## RL evaluation
+
+`rl/` trains the car with PPO (Stable-Baselines3) to drive to a goal 2-4 m
+ahead and stop there. Every episode a surface is drawn from the library and
+hidden from the agent, which has to tell from the car's motion how early to
+brake. `rl/experiments.py` defines three experiments, each with five seeds:
+
+| Experiment | Trained on | Tested on |
+|---|---|---|
+| `e1_asphalt` | dry asphalt | all 14 surfaces |
+| `e2_mixture` | 9 surfaces | all 14: 3 held out inside the range of the training surfaces' friction and rolling resistance (interpolation), 2 outside it (extrapolation) |
+| `e2_all` | all 14 surfaces | all 14, the reference for E2 |
+
+```bash
+uv sync --extra rl                                  # gymnasium, stable-baselines3, torch (CPU)
+uv run surfaces-rl train --experiment e1_asphalt    # 5 runs; one takes ~10 min on 8 cores
+uv run surfaces-rl evaluate --experiment e1_asphalt # success, time to goal, overshoot per surface
+uv run mjpython -m surfaces_rl view --policy results/rl/e1_asphalt/seed0 --material ice
+uv run --group thesis --extra rl python scripts/rl_figures.py --out results/figures
+```
+
+`evaluate` also runs two hand-written braking controllers on the same goals
+as baselines (`rl/scripted.py`). Runs, evaluations and figures go to
+`results/` (gitignored); each run's `run.json` records the settings,
+calibrated contact parameters, package versions and git commit.
+
 ## Reading the models as XML
 
 Models are built in Python (`MjSpec`) from named, documented parameters —
@@ -94,14 +120,14 @@ Never edit them by hand; a test fails if they fall out of sync with the code.
 src/surfaces_rl/
   srf/               # surface library: contact parameters, materials, flat ground, features
   vehicles/          # embodiments that drive on the surfaces (an RC-scale car)
-  rl/                # RL evaluation (not implemented yet)
+  rl/                # RL evaluation: environment, PPO training, evaluation
   scene.py           # combines one surface and one vehicle into a world
   calibration.py     # literature targets -> MuJoCo parameters; virtual experiments
   traversability.py  # which features the car can drive over, measured
   export.py          # writes the builders out as MJCF into models/
-  cli.py             # surfaces-rl check | view | materials | features | export
+  cli.py             # surfaces-rl check | view | materials | features | export | train | evaluate
 models/      # generated MJCF, for reading (see above)
-scripts/     # thesis figures and tables
+scripts/     # thesis figures and tables (surfaces, RL results)
 tests/       # pytest suite (a few seconds)
 data/        # scratch MJCF artifacts (gitignored)
 results/     # figures, training and evaluation artifacts (gitignored)
@@ -110,7 +136,7 @@ results/     # figures, training and evaluation artifacts (gitignored)
 ## Development
 
 ```bash
-uv run pytest        # run the test suite
+uv run pytest        # run the test suite (the RL tests need: uv sync --extra rl)
 uv run ruff check    # lint
 uv add <package>     # add a dep (pinned + re-locked automatically)
 ```

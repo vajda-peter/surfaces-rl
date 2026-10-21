@@ -4,7 +4,7 @@ Subpackages mirror the thesis assignment:
 
 - `srf`      surface library (what the ground is made of and shaped like)
 - `vehicles` embodiments that drive on the surfaces
-- `rl`       RL evaluation (not implemented yet)
+- `rl`       RL evaluation: a car learns to stop at a goal on any surface
 
 `scene.build_scene` is the single place where a surface and a vehicle are
 combined into one MuJoCo model. Surfaces and vehicles never import each

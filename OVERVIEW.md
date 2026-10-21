@@ -14,8 +14,8 @@ sinks. The code turns those numbers into MuJoCo contact parameters for a
 given vehicle, checks with virtual experiments that the simulated vehicle
 really feels that surface, and puts the result on flat ground or on a
 course of terrain features (steps, slopes, gaps, rough ground, potholes).
-An RL agent driving a small car will be trained and evaluated on these
-surfaces; that part (`rl/`) is not written yet.
+Finally, an RL agent learns to drive the car to a goal and stop there on
+surfaces it is not told about (`rl/`), which tests the library in use.
 
 The three assignment points map onto the code like this:
 
@@ -23,7 +23,7 @@ The three assignment points map onto the code like this:
 |---|---|
 | 1. How surfaces are modelled in MuJoCo, related to real materials; which terrain features a vehicle traverses | `srf/contact.py`, `srf/materials.py`, `srf/terramechanics.py`, `calibration.py`; `srf/features.py`, `traversability.py` |
 | 2. A small library of surfaces and terrain features | the `srf` package: `MATERIALS`, `flat`, `course` and the feature classes |
-| 3. Evaluation in a simple RL setup with a wheeled agent | `vehicles/car.py` (the agent's body); `rl/` (to do) |
+| 3. Evaluation in a simple RL setup with a wheeled agent | `vehicles/car.py` (the agent's body); `rl/`: the task (`env.py`), experiments, PPO training and evaluation |
 
 ## Five minutes to a first look
 
@@ -59,7 +59,7 @@ it, with a comment on top listing every parameter it was built from.
                                                                  ▼
                           MjModel ──► cli.py (check, view, materials, features, export)
                                   ──► traversability.py (what the car can drive over)
-                                  ──► rl/ (to do)
+                                  ──► rl/ (PPO learns to stop at a goal on any surface)
 ```
 
 Two rules keep this tidy:
@@ -90,8 +90,14 @@ Two rules keep this tidy:
 | `calibration.py` | literature targets → MuJoCo, plus the virtual experiments | `calibrate`, `verify`, `measure_sinkage`, `coast_down`, `pull_test`, `drop_test` |
 | `traversability.py` | drive over features, find the largest one the car passes | `drive_course`, `limit`, `limits`, `SWEEPS` |
 | `export.py` | write builders out as MJCF into `models/` | `render_models`, `EXAMPLE_COURSE` |
-| `cli.py` | the `surfaces-rl` command | `check`, `view`, `materials`, `features`, `export` |
+| `cli.py` | the `surfaces-rl` command | `check`, `view`, `materials`, `features`, `export`, `train`, `evaluate` |
+| `rl/env.py` | the RL task: stop the car at a goal on a hidden surface | `DriveToGoal`, `Task`, `observation_labels` |
+| `rl/scripted.py` | a hand-written braking controller, the baseline | `BrakingController` |
+| `rl/experiments.py` | which surfaces each experiment trains and tests on | `EXPERIMENTS`, `MIXTURE`, `INTERPOLATION`, `EXTRAPOLATION` |
+| `rl/train.py` | PPO training of one run, with its learning curve and settings | `train`, `PPOSettings`, `load` |
+| `rl/evaluate.py` | evaluation on fixed goals; confidence intervals over runs | `evaluate`, `summarize`, `bootstrap`, `BASELINES` |
 | `scripts/surface_figures.py` | thesis figures and `materials_table.tex` | — |
+| `scripts/rl_figures.py` | RL figures and `rl_table.tex` | — |
 
 A good reading order: `srf/contact.py` → `srf/materials.py` →
 `calibration.py` → `vehicles/car.py` → `scene.py` → `srf/features.py` →
@@ -170,6 +176,35 @@ attaching them, because MuJoCo 3.3.7 crashes when one child spec is
 attached twice. Textures come from seeded noise, so nothing is downloaded
 and every machine renders the same scene.
 
+**The RL task makes the surface matter.** Driving to a goal at full
+throttle works on every surface, so it would show nothing about them. The
+agent has to *stop* at the goal (`rl/env.py`), and where to start braking
+depends on the ground: from 1.3 m/s the car stops in 0.24 m on dry
+asphalt and 1.2 m on ice, and dry sand slows it down by itself. The
+hand-written `BrakingController` shows the trade-off: assuming asphalt it
+overshoots on ice, assuming ice it is slow on asphalt.
+[`test_rl_env.py::test_the_surface_changes_where_to_brake`]
+
+**The agent is not told the surface.** The observation is the goal's
+position in the car's frame and what the car's sensors measure (speed,
+yaw rate, wheel speeds, steering angle, last action, last acceleration).
+This makes the problem a contextual MDP whose context is hidden: the
+agent must infer the ground from how the car responds, and a held-out
+surface is new to it. [`test_rl_env.py::test_the_observation_hides_the_surface`]
+
+**One compiled scene, surfaces swapped in place.** `DriveToGoal` compiles
+the scene once and writes the drawn surface's `friction`, `solref`,
+`solimp` and `condim` into the compiled ground geoms each episode. That
+is the same simulation as compiling with the material, and costs nothing.
+[`test_rl_env.py::test_swapping_the_surface_equals_compiling_it`]
+
+**Every policy drives the same goals, and runs are the unit of
+statistics.** `rl/evaluate.py` draws the evaluation goals once from a
+fixed seed. Differences between surfaces and between policies are then
+not differences in luck. Results are means over five training runs with
+95 % bootstrap confidence intervals, because RL results vary between
+seeds (Henderson et al. 2018; Agarwal et al. 2021).
+
 ## Conventions
 
 - SI units throughout; angles in radians.
@@ -221,6 +256,19 @@ touching z = 0 and default contact priority (0). `calibration.py` and
 `traversability.py` currently assume the car's actuator, sensor and wheel
 names; those are the places to generalise.
 
+**Train and evaluate an agent.** `uv sync --extra rl`, then
+`uv run surfaces-rl train --experiment e2_mixture --seeds 0` trains one
+run into `results/rl/e2_mixture/seed0/` (`model.zip`, `progress.csv`,
+`run.json`), and `uv run surfaces-rl evaluate --experiment e2_mixture`
+evaluates all trained runs and prints a table per surface.
+`uv run mjpython -m surfaces_rl view --policy results/rl/e2_mixture/seed0 --material ice`
+lets the agent drive.
+
+**Add an RL experiment.** Add an `Experiment` to `EXPERIMENTS` in
+`rl/experiments.py`: the surfaces it trains on, optionally named groups of
+held-out test surfaces, the number of steps and seeds. The `Task` (goal
+range, time limit, reward weights) is part of the experiment.
+
 **Change a builder.** Run `uv run surfaces-rl export` afterwards, so the
 XML in `models/` matches the code (a test checks it).
 
@@ -237,6 +285,8 @@ XML in `models/` matches the code (a test checks it).
 | `test_features.py` | feature geometry, contact ownership, what the car passes, softness vs geometry |
 | `test_noise.py`, `test_textures.py` | textures are seamless, deterministic and visual only |
 | `test_export.py` | `models/*.xml` match the builders and drive identically |
+| `test_rl_env.py` | Gymnasium API; a swapped surface equals a compiled one; the observation hides the surface; the surface changes where to brake |
+| `test_rl_training.py` | the E2 split interpolates and extrapolates; a short PPO run saves and loads; evaluation statistics |
 
 ## Known limitations
 
@@ -266,6 +316,15 @@ Each of these is measured, and most belong in the thesis discussion.
 - **Open question: friction on soils.** It is currently Bekker's gross
   thrust coefficient; net traction (thrust minus motion resistance) is the
   alternative (PLAN C2).
+- **The agent has no memory.** Its policy is a feed-forward network of the
+  current observation, which includes the last action and the
+  acceleration over the last step, but nothing older. It can tell from
+  spinning wheels that the ground is slippery, but it cannot accumulate
+  evidence over an episode, as recurrent or history-based policies do
+  (RMA, LocoFormer).
+- **One task, one car.** The RL results hold for stopping the RC car at a
+  goal 2-4 m ahead; they show how much the surface matters for one
+  task, not for every task.
 
 ## Where the thesis uses this
 
@@ -275,7 +334,8 @@ Each of these is measured, and most belong in the thesis discussion.
 - Terrain features and what a wheeled vehicle traverses: `srf/features.py`,
   `traversability.py`, `uv run surfaces-rl features`.
 - The library itself: the `srf` package and `models/*.xml`.
-- RL evaluation: `rl/` (to do), driving on `flat` and `course` surfaces.
+- RL evaluation: `rl/`, `uv run surfaces-rl train|evaluate`, and the
+  figures and table from `scripts/rl_figures.py`.
 
 ## Glossary
 
@@ -297,3 +357,13 @@ Each of these is measured, and most belong in the thesis discussion.
 - **Sinkage**: how deep a wheel at rest sinks into the ground.
 - **Breakover angle**: the sharpest crest a vehicle passes before its
   belly touches it; for this car about 19°.
+- **Episode**: one attempt at the task, from the start until the car has
+  stopped at the goal, failed, or run out of time (15 s).
+- **Policy**: the agent's controller, a neural network from observation to
+  action (throttle, steering).
+- **PPO**: proximal policy optimization, the RL algorithm used (here from
+  Stable-Baselines3).
+- **Seed / run**: one independent training run; its seed fixes the random
+  initial network and the episodes it sees.
+- **Interpolation / extrapolation**: testing on surfaces whose properties
+  lie inside / outside the range of the training surfaces.

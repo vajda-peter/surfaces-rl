@@ -8,4 +8,6 @@ test_features.py   terrain features: geometry, contact, what the car drives over
 test_noise.py      procedural noise behind the textures
 test_textures.py   every material has a deterministic look
 test_export.py     models/*.xml match the Python builders
+test_rl_env.py     the RL task: Gymnasium API, surface swap, hidden surface
+test_rl_training.py  experiment split, PPO pipeline, evaluation statistics
 """
