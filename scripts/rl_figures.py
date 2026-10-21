@@ -7,6 +7,7 @@
 Reads the runs in results/rl/ and writes:
 
     rl_learning.pdf        success rate of the training episodes over training
+    rl_trajectories.pdf    one episode of E1 and E2 on asphalt, ice and dry sand
     rl_surfaces.pdf        success rate and time to goal on every surface
     rl_features.pdf        the same for every terrain feature on dry asphalt
     rl_table.tex           per surface, next to the scripted baselines
@@ -29,6 +30,7 @@ from matplotlib.ticker import PercentFormatter
 
 from surfaces_rl.calibration import wheel_contact
 from surfaces_rl.rl import evaluate as ev
+from surfaces_rl.rl.env import DriveToGoal
 from surfaces_rl.rl.experiments import (
     EXPERIMENTS,
     FEATURE_SURFACE,
@@ -36,7 +38,9 @@ from surfaces_rl.rl.experiments import (
     FLAT,
     RESULTS,
     Condition,
+    surfaces,
 )
+from surfaces_rl.rl.train import load
 from surfaces_rl.srf import MATERIALS, Gap, Pothole, Rough, Slope, Step
 
 SHOWN = {  # experiment: (colour, legend label)
@@ -116,6 +120,46 @@ def fig_learning(out: Path, root: Path) -> None:
     ax.legend(loc="lower right", fontsize=8)
     fig.tight_layout()
     fig.savefig(out / "rl_learning.pdf")
+    plt.close(fig)
+
+
+def fig_trajectories(out: Path, root: Path, goal: float = 3.0) -> None:
+    """Distance driven over time in one episode, goal straight ahead: how a
+    policy trained on asphalt overshoots on ice and stops short on sand, and
+    what training on more surfaces changes. The first run of each experiment."""
+    shown = ("asphalt_dry", "ice", "dry_sand")
+    policies = {
+        name: ev.deterministic(load(dirs[0]))
+        for name in SHOWN
+        if (dirs := run_dirs(name, root)) and (dirs[0] / "model.zip").exists()
+    }
+    if not policies:
+        return
+    env = DriveToGoal(surfaces(shown))
+    fig, axes = plt.subplots(1, 3, figsize=(WIDTH, 2.2), sharey=True)
+    for ax, surface in zip(axes, shown):
+        ax.axhspan(goal - 0.15, goal + 0.15, color=GRID, linewidth=0)
+        ax.axhline(goal, color=MUTED, linewidth=0.8)
+        for name, policy in policies.items():
+            obs, info = env.reset(options={"surface": surface, "goal": (goal, 0.0)})
+            t, x, done = [0.0], [0.0], False
+            while not done:
+                obs, _, terminated, truncated, info = env.step(policy(obs))
+                t.append(info["time"])
+                x.append(float(env.data.sensor("car/pos").data[0]))
+                done = terminated or truncated
+            color, label = SHOWN[name]
+            ax.plot(t, x, color=color, label=label)
+            if info["success"]:
+                ax.plot(t[-1], x[-1], "o", color=color, markeredgecolor="white")
+        ax.set_title(surface.replace("_", " "), fontsize=9, color=MUTED)
+        ax.set_xlabel("time (s)")
+        ax.set_xlim(left=0)
+    axes[0].set_ylabel("distance driven (m)")
+    axes[0].set_ylim(0, goal + 1.0)
+    axes[1].legend(loc="lower center", bbox_to_anchor=(0.5, 1.12), ncol=3, fontsize=8)
+    fig.subplots_adjust(left=0.11, right=0.98, top=0.78, bottom=0.2, wspace=0.12)
+    fig.savefig(out / "rl_trajectories.pdf")
     plt.close(fig)
 
 
@@ -280,6 +324,7 @@ def main() -> None:
     feature_labels = ["flat"] + [describe(f) for f in FEATURES]
 
     fig_learning(out, root)
+    fig_trajectories(out, root)
     dot_plot(
         out / "rl_surfaces.pdf",
         root,
