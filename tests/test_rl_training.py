@@ -141,3 +141,25 @@ def test_training_writes_a_loadable_run(tmp_path):
     policy = ev.deterministic(load(run_dir))
     episodes = ev.evaluate(policy, surfaces(("ice",)), Task(time_limit=0.5), episodes=2)
     assert [e.surface for e in episodes] == ["ice", "ice"]
+
+
+def test_a_seed_reproduces_its_run(tmp_path):
+    """Same seed, same weights, also with environments in worker processes:
+    a run can be repeated exactly on the same machine and versions."""
+    import torch
+
+    settings = PPOSettings(n_envs=2, n_steps=64, batch_size=64, n_epochs=2)
+    a, b = (
+        load(
+            train(
+                EXPERIMENTS["e2_mixture"],
+                seed=3,
+                run_dir=tmp_path / name,
+                steps=256,
+                settings=settings,
+                log=lambda _: None,
+            )
+        ).policy.state_dict()
+        for name in ("a", "b")
+    )
+    assert all(torch.equal(a[k], b[k]) for k in a)
