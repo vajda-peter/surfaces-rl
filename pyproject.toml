@@ -19,8 +19,23 @@ surfaces-rl = "surfaces_rl.cli:main"
 
 [project.optional-dependencies]
 # RL evaluation deps — install with: uv sync --extra rl
-# Pinned once the RL task and algorithm are decided (PLAN §4).
-rl = []
+# PPO from Stable-Baselines3 on a Gymnasium environment, trained on the CPU.
+rl = [
+    "gymnasium==1.3.0",
+    "stable-baselines3==2.9.0",
+    "torch==2.13.0",
+]
+
+[tool.uv.sources]
+# CPU build of PyTorch on Linux: the default Linux wheel pulls in ~3 GB of
+# CUDA libraries that the small policy network does not need. The macOS and
+# Windows wheels on PyPI are CPU builds already.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]
