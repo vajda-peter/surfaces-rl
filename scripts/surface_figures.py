@@ -11,48 +11,23 @@ with MUJOCO_GL=osmesa (or egl).
 import argparse
 from pathlib import Path
 
-import matplotlib
+import matplotlib.pyplot as plt
+import mujoco
+import numpy as np
+from figure_style import AQUA, BLUE, INK, MUTED, ORANGE, YELLOW
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import mujoco  # noqa: E402
-import numpy as np  # noqa: E402
-
-from surfaces_rl.calibration import (  # noqa: E402
+from surfaces_rl.calibration import (
     drop_test,
     measure_sinkage,
     verify,
     wheel_contact,
 )
-from surfaces_rl.scene import build_scene  # noqa: E402
-from surfaces_rl.spec import new_spec  # noqa: E402
-from surfaces_rl.srf import MATERIALS, ContactMaterial, flat  # noqa: E402
-from surfaces_rl.srf.materials import TOO_SOFT  # noqa: E402
-from surfaces_rl.srf.textures import APPEARANCES  # noqa: E402
-from surfaces_rl.vehicles import build_car  # noqa: E402
-
-# Validated categorical palette (light mode), fixed order.
-BLUE, ORANGE, AQUA, YELLOW = "#2a78d6", "#eb6834", "#1baf7a", "#eda100"
-INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
-
-plt.rcParams.update(
-    {
-        "font.size": 9,
-        "axes.edgecolor": MUTED,
-        "axes.labelcolor": INK,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "axes.grid": True,
-        "grid.color": GRID,
-        "grid.linewidth": 0.6,
-        "xtick.color": MUTED,
-        "ytick.color": MUTED,
-        "lines.linewidth": 2,
-        "lines.markersize": 5,
-        "legend.frameon": False,
-        "figure.dpi": 150,
-    }
-)
+from surfaces_rl.scene import build_scene
+from surfaces_rl.spec import new_spec
+from surfaces_rl.srf import MATERIALS, ContactMaterial, flat
+from surfaces_rl.srf.materials import TOO_SOFT
+from surfaces_rl.srf.textures import APPEARANCES
+from surfaces_rl.vehicles import build_car
 
 
 def box_sinkage(solref: tuple[float, float], mass: float) -> float:
