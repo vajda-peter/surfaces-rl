@@ -33,6 +33,17 @@ bibliography. Values read through a secondary source say so.
 - Meirion-Griffith, Gareth, and Matthew Spenko. "A pressure-sinkage model for small-diameter wheels on compactive, deformable terrain." Journal of Terramechanics 50(1), 37–44 (2013). Summarises the authors' earlier finding that classical pressure-sinkage models lose accuracy for wheels under ~50 cm in diameter; the RC car's wheels are 10 cm (`srf/terramechanics.py`).
 - Lex, Cornelia. Maximum Tire-Road Friction Coefficient Estimation. PhD thesis, TU Graz; Verlag der TU Graz (2015). ISBN 978-3-85125-423-5. Fig. 2.6 friction ranges. Online: https://austria-forum.org/web-books/en/tireroad00en2015isds/000053
 
+## RL evaluation (`rl/`)
+
+- Schulman, John, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. "Proximal Policy Optimization Algorithms." arXiv:1707.06347 (2017). The algorithm (`rl/train.py`).
+- Raffin, Antonin, Ashley Hill, Adam Gleave, Anssi Kanervisto, Maximilian Ernestus, and Noah Dormann. "Stable-Baselines3: Reliable Reinforcement Learning Implementations." Journal of Machine Learning Research 22(268), 1–8 (2021). https://jmlr.org/papers/v22/20-1364.html. The PPO implementation and its defaults.
+- Towers, Mark, et al. (16 authors). "Gymnasium: A Standard Interface for Reinforcement Learning Environments." arXiv:2407.17032 (2024); NeurIPS 2025 Datasets and Benchmarks Track (v4 of the preprint retitles it "A Standardized Interface"). The environment API (`rl/env.py`).
+- Ng, Andrew Y., Daishi Harada, and Stuart Russell. "Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping." Proceedings of the 16th International Conference on Machine Learning (ICML 1999), 278–287. Morgan Kaufmann. The progress term of the reward (`rl/env.py`).
+- Hallak, Assaf, Dotan Di Castro, and Shie Mannor. "Contextual Markov Decision Processes." arXiv:1502.02259 (2015). The surface as a hidden context.
+- Packer, Charles, Katelyn Gao, Jernej Kos, Philipp Krähenbühl, Vladlen Koltun, and Dawn Song. "Assessing Generalization in Deep Reinforcement Learning." arXiv:1810.12282 (2018). Interpolation and extrapolation: the E2 held-out split (`rl/experiments.py`).
+- Henderson, Peter, Riashat Islam, Philip Bachman, Joelle Pineau, Doina Precup, and David Meger. "Deep Reinforcement Learning That Matters." AAAI 32(1) (2018). doi:10.1609/aaai.v32i1.11694. Why several seeds.
+- Agarwal, Rishabh, Max Schwarzer, Pablo Samuel Castro, Aaron C. Courville, and Marc G. Bellemare. "Deep Reinforcement Learning at the Edge of the Statistical Precipice." NeurIPS 34 (2021). Bootstrap confidence intervals over runs (`rl/evaluate.py`).
+
 ## Textures (procedural, nothing downloaded)
 
 - Perlin, Ken. "An image synthesizer." ACM SIGGRAPH Computer Graphics 19(3), 287–296 (1985). doi:10.1145/325165.325247. Value noise and fractal sums of octaves (fBm).
