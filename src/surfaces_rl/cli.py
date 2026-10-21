@@ -9,15 +9,21 @@ materials  calibrate every library material for the car and print its
 features   measure the largest step, gap, slope, ... the car gets past on
            several materials (takes a few minutes)
 export     write the models as plain MJCF into models/ for reading
+train      train PPO for an RL experiment (--experiment), one run per seed
+evaluate   evaluate the trained runs of an experiment on its test surfaces
+           and print success, time to goal and overshoot per surface
 
 check and view drive on flat ground, or with --course on a course with
-every terrain feature once.
+every terrain feature once. view --policy lets a trained agent drive.
+train and evaluate need the RL dependencies: uv sync --extra rl.
 """
 
 import argparse
+import math
 import sys
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import mujoco
 import numpy as np
@@ -39,6 +45,10 @@ from surfaces_rl.srf import (
 from surfaces_rl.srf.textures import APPEARANCES
 from surfaces_rl.vehicles import build_car
 
+if TYPE_CHECKING:
+    from surfaces_rl.rl.evaluate import Estimate
+    from surfaces_rl.rl.experiments import Experiment
+
 # GLFW key codes, as delivered to the passive viewer's key_callback.
 KEY_RIGHT, KEY_LEFT, KEY_DOWN, KEY_UP, KEY_END = 262, 263, 264, 265, 269
 THROTTLE_STEP = 0.25
@@ -52,7 +62,16 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "command", choices=["check", "view", "materials", "features", "export"]
+        "command",
+        choices=[
+            "check",
+            "view",
+            "materials",
+            "features",
+            "export",
+            "train",
+            "evaluate",
+        ],
     )
     ground = parser.add_mutually_exclusive_group()
     ground.add_argument(
@@ -71,7 +90,24 @@ def main(argv: list[str] | None = None) -> int:
         help="drive over every terrain feature instead of flat ground",
     )
     parser.add_argument("--seconds", type=float, default=3.0, help="check duration")
+    rl = parser.add_argument_group("RL (train, evaluate, view --policy)")
+    rl.add_argument(
+        "--experiment",
+        default="e1_asphalt",
+        help="e1_asphalt, e2_mixture or e2_all (see surfaces_rl/rl/experiments.py)",
+    )
+    rl.add_argument("--seeds", type=int, nargs="+", help="runs to train or evaluate")
+    rl.add_argument("--steps", type=int, help="environment steps per training run")
+    rl.add_argument(
+        "--policy",
+        help="view: a run directory (results/rl/<experiment>/seed<k>) to drive",
+    )
     args = parser.parse_args(argv)
+
+    if args.command in ("train", "evaluate"):
+        return rl_command(args)
+    if args.command == "view" and args.policy:
+        return view_policy(args.policy, args.material or "asphalt_dry")
 
     if args.command == "materials":
         return materials()
@@ -319,6 +355,172 @@ def view(model: mujoco.MjModel) -> int:
             viewer.sync()
             time.sleep(max(0.0, frame - (time.perf_counter() - start)))
     return 0
+
+
+# ---------------------------------------------------------------- RL
+
+
+def rl_command(args: argparse.Namespace) -> int:
+    """train / evaluate: dispatch to `surfaces_rl.rl`, which needs the rl extra."""
+    try:
+        from surfaces_rl.rl.experiments import EXPERIMENTS
+    except ImportError as err:
+        raise SystemExit(
+            f"{err}\nThe RL commands need the RL dependencies: uv sync --extra rl"
+        ) from err
+    if args.experiment not in EXPERIMENTS:
+        raise SystemExit(f"--experiment must be one of: {', '.join(EXPERIMENTS)}")
+    experiment = EXPERIMENTS[args.experiment]
+    seeds = tuple(args.seeds) if args.seeds else experiment.seeds
+    if args.command == "train":
+        from surfaces_rl.rl.train import train
+
+        for seed in seeds:
+            train(experiment, seed, steps=args.steps)
+        return 0
+    return evaluate_experiment(experiment, seeds)
+
+
+def evaluate_experiment(experiment: "Experiment", seeds: tuple[int, ...]) -> int:
+    """Evaluate every trained run and both baselines in parallel; print a table."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    from surfaces_rl.rl import evaluate as ev
+
+    trained = [s for s in seeds if (experiment.run_dir(s) / "model.zip").exists()]
+    if not trained:
+        print(
+            f"no trained runs in {experiment.run_dir(seeds[0]).parent}; "
+            f"run: surfaces-rl train --experiment {experiment.name}"
+        )
+        return 1
+    with ProcessPoolExecutor(max_workers=len(trained) + len(ev.BASELINES)) as pool:
+        runs = [
+            pool.submit(ev.evaluate_run, experiment.run_dir(s), experiment.name)
+            for s in trained
+        ]
+        baselines = {
+            label: pool.submit(
+                ev.evaluate_baseline, label, experiment.test, experiment.task
+            )
+            for label in ev.BASELINES
+        }
+        runs = [r.result() for r in runs]
+        baselines = {k: v.result() for k, v in baselines.items()}
+
+    summary = ev.summarize(runs, experiment.test)
+    reference = {k: ev.summarize([v], experiment.test) for k, v in baselines.items()}
+    print(
+        f"{experiment.name}, {experiment.title}: {len(runs)} runs (seeds "
+        f"{', '.join(map(str, trained))}), {ev.EPISODES} goals per surface"
+    )
+    print(
+        "PPO: mean over runs [95 % bootstrap CI]. Baselines: braking for "
+        + " and ".join(f"{a} m/s^2" for a in ev.BASELINES.values())
+    )
+    print(
+        f"{'surface':<13} {'set':<13} {'success':^17} {'time to goal (s)':^19} "
+        f"{'overshoot':>9} | {'late':^11} | {'early':^11}"
+    )
+    for name in experiment.test:
+        m = summary[name]
+        cells = [
+            f"{name:<13} {experiment.group(name):<13}",
+            _estimate(m["success"], "{:>4.0%}"),
+            _estimate(m["time"], "{:>5.2f}"),
+            f"{m['overshoot'].mean:>8.2f}m",
+        ]
+        for label in ev.BASELINES:
+            b = reference[label][name]
+            time_ = "    -" if math.isnan(b["time"].mean) else f"{b['time'].mean:>5.2f}"
+            cells.append(f"| {b['success'].mean:>4.0%} {time_}s")
+        print(" ".join(cells))
+    groups = sorted({experiment.group(n) for n in experiment.test})
+    if len(groups) > 1:
+        print("mean over the surfaces of each set:")
+        for group in groups:
+            names = [n for n in experiment.test if experiment.group(n) == group]
+            g = ev.summarize_group(runs, names)
+            print(
+                f"{'':<13} {group:<13} {_estimate(g['success'], '{:>4.0%}')} "
+                f"{_estimate(g['time'], '{:>5.2f}')} {g['overshoot'].mean:>8.2f}m"
+            )
+    return 0
+
+
+def _estimate(e: "Estimate", fmt: str) -> str:
+    """'mean [low, high]' of an evaluate.Estimate, '-' if no run contributed."""
+    if e.runs == 0:
+        return f"{'-':^17}"
+    return f"{fmt.format(e.mean)} [{fmt.format(e.low).strip()}, {fmt.format(e.high).strip()}]"
+
+
+def view_policy(run: str, material: str) -> int:
+    """Let a trained agent drive on `material`; a new goal after every episode."""
+    import functools
+    from pathlib import Path
+
+    import mujoco.viewer
+
+    from surfaces_rl.calibration import calibrate
+    from surfaces_rl.rl.env import DriveToGoal
+    from surfaces_rl.rl.evaluate import deterministic
+    from surfaces_rl.rl.train import load
+
+    path = Path(run)
+    policy = deterministic(load(path.parent if path.suffix == ".zip" else path))
+    env = DriveToGoal(
+        {material: calibrate(MATERIALS[material])},
+        ground=functools.partial(flat, appearance=APPEARANCES[material]),
+    )
+    obs, _ = env.reset(seed=0)
+    print(f"{run} driving on {material}; the green disc is the goal. Close to quit.")
+    try:
+        viewer = mujoco.viewer.launch_passive(env.model, env.data)
+    except RuntimeError as err:
+        if sys.platform == "darwin":
+            print(
+                "On macOS the viewer must run under mjpython:\n  uv run mjpython -m surfaces_rl view --policy ..."
+            )
+        raise SystemExit(str(err)) from err
+
+    with viewer:
+        viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+        viewer.cam.trackbodyid = env.model.body("car/chassis").id
+        viewer.cam.distance, viewer.cam.azimuth, viewer.cam.elevation = 2.5, 0.0, -30.0
+        while viewer.is_running():
+            start = time.perf_counter()
+            with viewer.lock():
+                obs, _, terminated, truncated, info = env.step(policy(obs))
+                if terminated or truncated:
+                    outcome = (
+                        "stopped at the goal"
+                        if info["success"]
+                        else info["failure"] or "time out"
+                    )
+                    print(
+                        f"  {outcome} after {info['time']:.2f} s, overshoot {info['overshoot']:.2f} m"
+                    )
+                    obs, _ = env.reset()
+                _draw_goal(viewer.user_scn, env.goal, env.task.goal_radius)
+            viewer.sync()
+            time.sleep(
+                max(0.0, env.task.control_period - (time.perf_counter() - start))
+            )
+    return 0
+
+
+def _draw_goal(scene: mujoco.MjvScene, goal: np.ndarray, radius: float) -> None:
+    """A flat green disc of the goal radius, drawn on top of the ground."""
+    mujoco.mjv_initGeom(
+        scene.geoms[0],
+        mujoco.mjtGeom.mjGEOM_CYLINDER,
+        np.array([radius, 0.001, 0.0]),
+        np.array([goal[0], goal[1], 0.001]),
+        np.eye(3).flatten(),
+        np.array([0.1, 0.8, 0.3, 0.5], np.float32),
+    )
+    scene.ngeom = 1
 
 
 if __name__ == "__main__":
