@@ -506,9 +506,9 @@ provides-extras = ["rl"]
 dev = [
     { name = "pytest", specifier = "==8.3.4" },
     { name = "ruff", specifier = "==0.7.4" },
-    { name = "ty", specifier = ">=0.0.84" },
+    { name = "ty", specifier = "==0.0.84" },
 ]
-thesis = [{ name = "matplotlib", specifier = ">=3.11.2" }]
+thesis = [{ name = "matplotlib", specifier = "==3.11.2" }]
 
 [[package]]
 name = "sympy"
