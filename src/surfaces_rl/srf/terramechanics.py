@@ -64,8 +64,9 @@ class BekkerSoil:
         ) / load
 
 
-# Wong, Theory of Ground Vehicles (2001), as reproduced in Table 1 of
-# Schepelmann et al., NASA/TM-20250006958 (2025). Moisture content in names.
+# Wong, Theory of Ground Vehicles, 3rd ed. (2001), Table 2.3, p. 136, also
+# reproduced in Table 1 of Schepelmann et al., NASA/TM-20250006958 (2025).
+# Moisture content in names.
 DRY_SAND = BekkerSoil(n=1.1, k_c=0.99, k_phi=1528.43, c=1.04, phi_deg=28)
 LETE_SAND = BekkerSoil(n=0.79, k_c=102, k_phi=5301, c=1.3, phi_deg=31.1)
 SANDY_LOAM_15 = BekkerSoil(n=0.7, k_c=5.27, k_phi=1515.04, c=1.72, phi_deg=29)

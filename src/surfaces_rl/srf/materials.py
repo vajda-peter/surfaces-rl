@@ -13,11 +13,16 @@ resistance therefore only have a meaning *relative to a wheel*, and the
 mapping has to be calibrated per vehicle.
 
 Sources (full references in the thesis, `sources.md`):
-    [Wong]  J. Y. Wong, Theory of Ground Vehicles. Peak/sliding tyre-road
-            friction (2nd ed. p. 26) and rolling resistance (p. 17).
-    [Bosch] Bosch Automotive Handbook, 4th ed., p. 330 (rolling resistance).
-    [Bekker] soil parameters from Wong (2001), reproduced in
-            Schepelmann et al., NASA/TM-20250006958, Table 1.
+    [Wong]  J. Y. Wong, Theory of Ground Vehicles, 3rd ed. (Wiley, 2001).
+            Peak/sliding tyre-road friction: Table 1.2, p. 29. Rolling
+            resistance: Table 1.1, p. 18, reproduced from [Bosch].
+    [Bosch] Bosch Automotive Handbook, 4th ed. (1996).
+    [Bekker] soil parameters: Wong (2001), Table 2.3, p. 136, also
+            reproduced in Schepelmann et al., NASA/TM-20250006958, Table 1.
+
+Dry pavement uses C_rr = 0.015, the value Wong's 2nd edition gives (1993,
+p. 17, read via a secondary source). Table 1.1 of the 3rd edition gives
+0.013 for car tyres on concrete or asphalt. Every result so far uses 0.015.
 """
 
 import math
@@ -129,7 +134,8 @@ def contact_material(
     )
 
 
-_WONG = "Wong, Theory of Ground Vehicles (friction p. 26)"
+_WONG = "Wong 2001, Table 1.2 (friction)"
+_BOSCH = "C_rr Wong 2001, Table 1.1, from Bosch"
 _ASSUMED_CRR = "C_rr not tabulated; assumed equal to dry pavement (0.015)"
 
 MATERIALS: dict[str, Material] = {
@@ -139,7 +145,7 @@ MATERIALS: dict[str, Material] = {
         Material(
             "asphalt_dry",
             "Dry asphalt or concrete",
-            f"{_WONG}; C_rr Wong p. 17, Bosch",
+            f"{_WONG}; C_rr Wong 2nd ed. 1993 (3rd ed. Table 1.1: 0.013)",
             mu_peak=0.85,  # 0.80-0.90
             mu_sliding=0.75,
             crr=0.015,
@@ -163,7 +169,7 @@ MATERIALS: dict[str, Material] = {
         Material(
             "gravel",
             "Rolled gravel",
-            f"{_WONG}; C_rr Bosch (rolled gravel)",
+            f"{_WONG}; {_BOSCH} (rolled gravel)",
             mu_peak=0.60,
             mu_sliding=0.55,
             crr=0.02,
@@ -171,7 +177,7 @@ MATERIALS: dict[str, Material] = {
         Material(
             "earth_dry",
             "Dry earth road",
-            f"{_WONG}; C_rr Bosch (unpaved road)",
+            f"{_WONG}; {_BOSCH} (unpaved road)",
             mu_peak=0.68,
             mu_sliding=0.65,
             crr=0.05,
@@ -179,7 +185,7 @@ MATERIALS: dict[str, Material] = {
         Material(
             "earth_wet",
             "Wet earth road",
-            f"{_WONG}; C_rr Bosch (unpaved road)",
+            f"{_WONG}; {_BOSCH} (unpaved road)",
             mu_peak=0.55,
             mu_sliding=0.45,  # 0.40-0.50
             crr=0.05,
