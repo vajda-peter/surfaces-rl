@@ -97,6 +97,7 @@ Two rules keep this tidy:
 | `rl/train.py` | PPO training of one run, with its learning curve and settings | `train`, `PPOSettings`, `load` |
 | `rl/evaluate.py` | evaluation on fixed goals; confidence intervals over runs | `evaluate`, `summarize`, `bootstrap`, `BASELINES` |
 | `scripts/surface_figures.py` | thesis figures and `materials_table.tex` | — |
+| `scripts/feature_figures.py` | terrain-feature gallery and `features_table.tex` (traversability) | — |
 | `scripts/rl_figures.py` | RL figures and `rl_table.tex` | — |
 
 A good reading order: `srf/contact.py` → `srf/materials.py` →
@@ -340,7 +341,8 @@ Each of these is measured, and most belong in the thesis discussion.
   `srf/materials.py`, `srf/terramechanics.py`, `calibration.py`, and the
   figures and table from `scripts/surface_figures.py`.
 - Terrain features and what a wheeled vehicle traverses: `srf/features.py`,
-  `traversability.py`, `uv run surfaces-rl features`.
+  `traversability.py`, `uv run surfaces-rl features`, and the figure and
+  table from `scripts/feature_figures.py`.
 - The library itself: the `srf` package and `models/*.xml`.
 - RL evaluation: `rl/`, `uv run surfaces-rl train|evaluate`, and the
   figures and table from `scripts/rl_figures.py`.

@@ -73,6 +73,12 @@ potholes. `traversability.py` drives the car over them and measures the
 largest feature it gets past, e.g. on dry asphalt a 32 mm step (0.63 of
 the wheel radius) and a 19° slope (the car's breakover angle).
 
+Thesis figure and table (`feature_gallery.pdf`, `features_table.tex`):
+
+```bash
+uv run --group thesis python scripts/feature_figures.py --out results/figures
+```
+
 ## RL evaluation
 
 `rl/` trains the car with PPO (Stable-Baselines3) to drive to a goal 2-4 m

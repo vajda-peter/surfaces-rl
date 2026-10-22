@@ -152,6 +152,18 @@ SWEEPS = (
     Sweep("rough height", "mm", 1e3, lambda h: Rough(h), 0.002, 0.08),
 )
 
+# The materials the traversability table covers (`surfaces-rl features`,
+# scripts/feature_figures.py): rigid ground from grippy to slippery, and soils.
+TABLE_MATERIALS = (
+    "asphalt_dry",
+    "gravel",
+    "earth_dry",
+    "snow_packed",
+    "ice",
+    "sandy_loam",
+    "dry_sand",
+)
+
 
 def limits(
     contact: ContactMaterial, p: CarParams = CarParams()
