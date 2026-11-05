@@ -1,0 +1,27 @@
+<mujoco model="cart">
+  <worldbody>
+    <geom name="ground" type="plane" size="5 5 0.1"/>
+    <body name="chassis" pos="0 0 0.05">
+      <joint name="root" type="free"/>
+      <geom name="box" type="box" size="0.2 0.1 0.025" mass="2"/>
+      <site name="imu"/>
+      <body name="rear" pos="-0.15 0 0">
+        <joint name="rear_spin" type="hinge" axis="0 1 0"/>
+        <geom type="cylinder" size="0.05 0.1" euler="90 0 0"
+              mass="0.1"/>
+      </body>
+      <body name="front" pos="0.15 0 0">
+        <joint name="front_spin" type="hinge" axis="0 1 0"/>
+        <geom type="cylinder" size="0.05 0.1" euler="90 0 0"
+              mass="0.1"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="throttle" joint="rear_spin" gear="0.3"
+           ctrlrange="-1 1"/>
+  </actuator>
+  <sensor>
+    <velocimeter name="velocity" site="imu"/>
+  </sensor>
+</mujoco>

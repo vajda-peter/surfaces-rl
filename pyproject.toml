@@ -55,3 +55,7 @@ dev = [
 thesis = [
     "matplotlib==3.11.2",
 ]
+
+[tool.ruff.format]
+# examples/ holds thesis listings word for word, wrapped to fit the page.
+exclude = ["examples/*"]
