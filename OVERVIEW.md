@@ -96,6 +96,7 @@ Two rules keep this tidy:
 | `rl/experiments.py` | which surfaces each experiment trains and tests on | `EXPERIMENTS`, `MIXTURE`, `INTERPOLATION`, `EXTRAPOLATION` |
 | `rl/train.py` | PPO training of one run, with its learning curve and settings | `train`, `PPOSettings`, `load` |
 | `rl/evaluate.py` | evaluation on fixed goals; confidence intervals over runs | `evaluate`, `summarize`, `bootstrap`, `BASELINES` |
+| `scripts/background_figures.py` | the Chapter 2 cart as MuJoCo shows it | — |
 | `scripts/surface_figures.py` | thesis figures and `materials_table.tex` | — |
 | `scripts/feature_figures.py` | terrain-feature gallery and `features_table.tex` (traversability) | — |
 | `scripts/rl_figures.py` | RL figures and `rl_table.tex` | — |
@@ -342,7 +343,8 @@ Each of these is measured, and most belong in the thesis discussion.
 - Surface characteristics and their relation to real materials:
   `srf/materials.py`, `srf/terramechanics.py`, `calibration.py`, and the
   figures and table from `scripts/surface_figures.py`.
-- How a MuJoCo model is written and built, using a small cart: `examples/`.
+- How a MuJoCo model is written and built, using a small cart: `examples/`,
+  and the figure from `scripts/background_figures.py`.
 - Terrain features and what a wheeled vehicle traverses: `srf/features.py`,
   `traversability.py`, `uv run surfaces-rl features`, and the figure and
   table from `scripts/feature_figures.py`.
