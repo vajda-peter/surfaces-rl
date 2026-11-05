@@ -124,6 +124,21 @@ uv run mjpython -m mujoco.viewer --mjcf=models/scene.xml    # open one in MuJoCo
 Each file starts with a comment listing the parameter values it came from.
 Never edit them by hand; a test fails if they fall out of sync with the code.
 
+## The cart from thesis Chapter 2
+
+`examples/` holds the listings that introduce MuJoCo models in Chapter 2, word
+for word: a small cart as MJCF (`cart.xml`), a script that drives it
+(`drive_cart.py`) and its chassis and wheels built with `MjSpec`
+(`cart_spec.py`). Nothing else in the repository uses them.
+
+```bash
+cd examples
+uv run python drive_cart.py    # prints the speed after one second, about 2.6 m/s
+```
+
+Unlike `models/`, these files are written by hand. A test checks what the chapter
+says about them, but not that they still match the thesis, so change both together.
+
 ## Layout
 
 ```
@@ -137,6 +152,7 @@ src/surfaces_rl/
   export.py          # writes the builders out as MJCF into models/
   cli.py             # surfaces-rl check | view | materials | features | export | train | evaluate
 models/      # generated MJCF, for reading (see above)
+examples/    # the small cart from thesis Chapter 2, one file per listing
 scripts/     # thesis figures and tables (surfaces, RL results)
 tests/       # pytest suite (a few seconds)
 data/        # scratch MJCF artifacts (gitignored)

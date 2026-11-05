@@ -99,6 +99,7 @@ Two rules keep this tidy:
 | `scripts/surface_figures.py` | thesis figures and `materials_table.tex` | — |
 | `scripts/feature_figures.py` | terrain-feature gallery and `features_table.tex` (traversability) | — |
 | `scripts/rl_figures.py` | RL figures and `rl_table.tex` | — |
+| `examples/` | the small cart from thesis Chapter 2, one file per listing | `cart.xml`, `drive_cart.py`, `cart_spec.py` |
 
 A good reading order: `srf/contact.py` → `srf/materials.py` →
 `calibration.py` → `vehicles/car.py` → `scene.py` → `srf/features.py` →
@@ -294,6 +295,7 @@ XML in `models/` matches the code (a test checks it).
 | `test_features.py` | feature geometry, contact ownership, what the car passes, softness vs geometry |
 | `test_noise.py`, `test_textures.py` | textures are seamless, deterministic and visual only |
 | `test_export.py` | `models/*.xml` match the builders and drive identically |
+| `test_examples.py` | the Chapter 2 cart reaches the quoted speed; its XML and code versions build the same parts |
 | `test_rl_env.py` | Gymnasium API; a swapped surface equals a compiled one; the observation hides the surface; the surface changes where to brake |
 | `test_rl_training.py` | the E2 split interpolates and extrapolates; every experiment is tested on all surfaces and features; a short PPO run saves and loads; evaluation statistics |
 
@@ -340,6 +342,7 @@ Each of these is measured, and most belong in the thesis discussion.
 - Surface characteristics and their relation to real materials:
   `srf/materials.py`, `srf/terramechanics.py`, `calibration.py`, and the
   figures and table from `scripts/surface_figures.py`.
+- How a MuJoCo model is written and built, using a small cart: `examples/`.
 - Terrain features and what a wheeled vehicle traverses: `srf/features.py`,
   `traversability.py`, `uv run surfaces-rl features`, and the figure and
   table from `scripts/feature_figures.py`.
