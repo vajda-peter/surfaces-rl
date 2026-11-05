@@ -11,5 +11,5 @@ for name, x in [("rear", -0.15), ("front", 0.15)]:
     wheel.add_joint(name=name + "_spin", axis=[0, 1, 0],
                     type=mujoco.mjtJoint.mjJNT_HINGE)
     wheel.add_geom(type=mujoco.mjtGeom.mjGEOM_CYLINDER, mass=0.1,
-                   size=[0.05, 0.1, 0], quat=[0.7071, 0.7071, 0, 0])
+                   size=[0.05, 0.12, 0], quat=[0.7071, 0.7071, 0, 0])
 model = spec.compile()
