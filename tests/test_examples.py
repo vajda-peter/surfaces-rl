@@ -37,7 +37,7 @@ def test_time_step_and_mass_quoted_in_the_text(xml_model):
 
 
 def test_full_throttle_reaches_the_quoted_speed(monkeypatch, capsys):
-    """About 2.6 m/s: below the hand calculation, as the wheels take some torque."""
+    """About 2.6 m/s, as the comment in the listing of Chapter 2 says."""
     monkeypatch.chdir(EXAMPLES)
     runpy.run_path("drive_cart.py")
     speed = float(capsys.readouterr().out)
