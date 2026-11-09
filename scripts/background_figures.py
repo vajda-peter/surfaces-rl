@@ -48,7 +48,7 @@ def cart_for_the_picture() -> mujoco.MjModel:
         castshadow=True,
     )
     floor = add_look(spec, "floor", rgb=(0.75, 0.77, 0.8))
-    spec.material(floor).texrepeat = [5, 5]  # per metre: 10 cm squares
+    spec.material(floor).texrepeat = [10, 10]  # per metre: 10 cm squares
     for geom in spec.geoms:
         if geom.name == "ground":
             geom.material = floor
