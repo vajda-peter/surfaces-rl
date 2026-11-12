@@ -86,12 +86,15 @@ def latex_table(out: Path) -> None:
         cells = []
         for s in SWEEPS:
             value = found[s.label]
+            # Soils are calibrated on boxes, not on height fields.
+            on_hfield = isinstance(s.make(s.lo), (Pothole, Rough))
+            mark = "$^\\dagger$" if material.soil is not None and on_hfield else ""
             if value is None:
                 cells.append("--")
             elif value >= s.hi:
-                cells.append(f"$\\geq${value * s.scale:.0f}")
+                cells.append(f"$\\geq${value * s.scale:.0f}{mark}")
             else:
-                cells.append(f"{value * s.scale:.1f}")
+                cells.append(f"{value * s.scale:.1f}{mark}")
         rows.append(
             f"{name.replace('_', chr(92) + '_')} & {targets.friction:.2f} & "
             f"{targets.rolling_resistance:.3f} & " + " & ".join(cells) + " \\\\"
@@ -111,7 +114,9 @@ def latex_table(out: Path) -> None:
         "\\caption{Largest terrain feature the car gets past at full throttle "
         "after a 1\\,m run-up. Slope: a hill 30\\,cm high. Pothole: 30\\,cm "
         "across, wider than the car's track. Rough: peak-to-valley height of a "
-        "2\\,m stretch. $\\geq$: even the largest value tried. Car: wheel radius "
+        "2\\,m stretch. $\\geq$: even the largest value tried. $^\\dagger$: a "
+        "soil on a height field, where its softness is not calibrated; "
+        "indicative only. Car: wheel radius "
         f"{p.wheel_radius * 1e3:.0f}\\,mm, ground clearance "
         f"{ground_clearance(p) * 1e3:.0f}\\,mm, wheelbase {p.wheelbase * 1e3:.0f}\\,mm, "
         f"breakover angle {breakover:.0f}\\textdegree.}}\n"
