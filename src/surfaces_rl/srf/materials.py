@@ -20,9 +20,12 @@ Sources (full references in the thesis, `sources.md`):
     [Bekker] soil parameters: Wong (2001), Table 2.3, p. 136, also
             reproduced in Schepelmann et al., NASA/TM-20250006958, Table 1.
 
-Dry pavement uses C_rr = 0.015, the value Wong's 2nd edition gives (1993,
-p. 17, read via a secondary source). Table 1.1 of the 3rd edition gives
-0.013 for car tyres on concrete or asphalt. Every result so far uses 0.015.
+Dry pavement uses C_rr = 0.015, a round value between Wong's empirical
+formulas for passenger-car tyres on a smooth road at low speed: 0.0136 for
+radial-ply (Eq. 1.1) and 0.0169 for bias-ply tyres (Eq. 1.2), p. 17.
+Table 1.1 gives 0.013 for car tyres on concrete or asphalt. The value was
+first read from a quotation of the 2nd edition (see `sources.md`), which was
+not checked in the book. Every result uses 0.015.
 """
 
 import math
@@ -145,7 +148,8 @@ MATERIALS: dict[str, Material] = {
         Material(
             "asphalt_dry",
             "Dry asphalt or concrete",
-            f"{_WONG}; C_rr Wong 2nd ed. 1993 (3rd ed. Table 1.1: 0.013)",
+            f"{_WONG}; C_rr chosen between Wong 2001, Eqs. 1.1 and 1.2, p. 17 "
+            "(0.0136 and 0.0169; Table 1.1: 0.013)",
             mu_peak=0.85,  # 0.80-0.90
             mu_sliding=0.75,
             crr=0.015,
