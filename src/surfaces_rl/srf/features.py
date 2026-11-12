@@ -17,11 +17,16 @@ Each feature's representation follows from how MuJoCo collides geometry:
   potholes. A floor plane FLOOR_DEPTH below catches a vehicle that falls.
 
 Softness caveat. MuJoCo softens each contact on its own, and a wheel gets 2
-contacts on a plane, 1 on a box and 4-14 on a height field. A `solref`
-calibrated on `flat` therefore sinks deeper on boxes (dry sand: 20 mm
-instead of 10) and less deep on height fields. Rigid materials barely
-notice (< 0.3 mm). For soft soils, calibrate on the geometry you drive on:
-`calibrate(material, ground=course)`.
+contacts on a plane, 1 on a box and 4 or more on a height field (more on a
+finer grid and the deeper the wheel sinks). A `solref` calibrated on `flat`
+therefore sinks deeper on boxes (dry sand: 20 mm instead of 10) and less
+deep on height fields (1.7 mm with the box calibration). In depth, rigid
+materials barely notice (< 0.3 mm). For soft soils, calibrate on the
+geometry you drive on: `calibrate(material, ground=course)`. That covers
+boxes only: soils are not calibrated on height fields, and a height field
+also raises the rolling resistance of every material (dry asphalt coasts
+with 0.019 instead of 0.015 on a 2 cm grid, dry sand with 0.30 instead of
+0.24).
 
 Sizes are in metres, and features know nothing about the vehicle. What a
 vehicle can drive over is measured in `surfaces_rl.traversability`.
