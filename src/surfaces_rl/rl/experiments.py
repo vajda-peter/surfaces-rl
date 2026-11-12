@@ -53,12 +53,14 @@ MIXTURE = tuple(n for n in ALL if n not in INTERPOLATION + EXTRAPOLATION)
 
 # Terrain features between the start and the goal, 0.5 m ahead of the car,
 # on FEATURE_SURFACE. Each one stops the car if it creeps up to it: from a
-# standing start 0.3 m away, the step, slope and pothole need at least half
-# throttle, rough ground a third and the gap full throttle. At full throttle
-# the car gets past every one. Agents that learned to accelerate fully on
-# flat ground cross them all; moved closer to the goal, where the agents
-# brake, they still did (checked 21 Oct 2026 with an E2 policy), so no
-# experiment trains on them.
+# standing start 0.3 m away, rough ground needs a quarter throttle, the
+# slope just under half (0.45), the step and the pothole 0.55 and the gap
+# 0.6. At full throttle the car gets past every one. Agents that learned to
+# accelerate fully on flat ground cross them all, so no experiment trains on
+# them. With the feature 1.0 m ahead instead (checked 12 Nov 2026 with the
+# five E2 runs), the step, rough ground, the pothole and the gap are still
+# passed in 99-100 % of the episodes, but on the slope two runs stop short
+# of goals just behind the hill (12 and 16 of 20 episodes).
 FEATURES: dict[str, Feature] = {
     "step": Step(0.025),
     "slope": Slope(angle=0.21, height=0.08, top=0.3),

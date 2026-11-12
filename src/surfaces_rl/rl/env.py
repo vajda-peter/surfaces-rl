@@ -14,8 +14,8 @@ what the agent should do, not only how fast it gets there. Driving to a goal
 without stopping would be solved by full throttle on every surface. Stopping
 makes the agent decide when to brake, and that depends on the ground: from
 1.3 m/s the car brakes to a stop in 0.24 m on dry asphalt, 0.77 m on packed
-snow and 1.2 m on ice, while on dry sand it never gets faster than 0.35 m/s
-and stops within 3 cm.
+snow and about 1.3 m on ice, while on dry sand it never gets faster than
+0.36 m/s and stops within 3 cm.
 
 The ground can be flat or a course with terrain features, and several
 grounds can be drawn from too, e.g. a step, a slope and flat ground.
