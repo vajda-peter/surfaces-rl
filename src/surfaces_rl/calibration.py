@@ -106,12 +106,13 @@ def coast_down(
 
     The car is launched already rolling (wheel spin = speed / r). Driving it
     up to speed with the motor would leave the rear wheels slipping when the
-    throttle is cut. 1 m/s is about the top speed on the softest soils.
-    Launched at 2 m/s, the car rose by up to 12 mm on dry sand and C_rr read
-    6 % low. MuJoCo pairs slip with motion along the contact normal, and the
-    contact point of a sunken wheel, midway through the penetration, slips
-    at speed * sinkage / (2 * r). (MuJoCo docs: Computation -> Physical
-    realism and soft contacts.)
+    throttle is cut. The launch speed of 1 m/s is a compromise. Below about
+    0.6 m/s the car on dry sand stops before the window ends (0.6 m/s reads
+    0.209 against a target of 0.239). Launched at 2 m/s, its wheels briefly
+    leave the ground, and C_rr reads 0.242. MuJoCo pairs slip with motion
+    along the contact normal, so a wheel that rolls against rolling friction
+    is pushed out of soft ground: the car's sinkage exists only at rest.
+    (MuJoCo docs: Computation -> Physical realism and soft contacts.)
     """
     p = CarParams(**{**p.__dict__, "drive_damping": 0.0, "bearing_damping": 0.0})
     model = build_scene(flat(contact), build_car(p)).compile()

@@ -13,9 +13,10 @@ from surfaces_rl.spec import new_spec
 TIMESTEP = 0.002  # s
 # Ratio of frictional to normal constraint impedance. MuJoCo softens friction
 # with the same solref as the normal direction, so on soft ground (large
-# timeconst) bodies creep sideways below mu * N and a 1 kg box on dry sand
-# starts sliding at 0.48 instead of 0.70. impratio = 10 makes friction stiff
-# again (0.71) without changing sinkage; needs elliptic cones.
+# timeconst) bodies creep sideways below mu * N: with impratio 1 on dry sand,
+# a 1 kg cube with 10 cm edges starts sliding at 0.47 instead of 0.70, and
+# the thin plate of the pull test at 0.68. impratio = 10 makes friction stiff
+# again (0.70 for both) without changing sinkage; needs elliptic cones.
 IMPRATIO = 10.0
 
 
