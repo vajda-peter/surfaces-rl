@@ -136,7 +136,7 @@ deep as Bekker predicts for *its* wheel load.
 
 **...and per ground geometry.** MuJoCo softens each contact on its own,
 and the number of contacts depends on the collision pair: a wheel gets 2
-contacts on a plane, 1 on a box, 4-14 on a height field. Dry sand
+contacts on a plane, 1 on a box, 4 or more on a height field. Dry sand
 calibrated on the plane sinks 20 mm on box track instead of 10. Hence
 `calibrate(material, ground=course)` for soils on courses. Rigid materials
 are barely affected (< 0.3 mm). [`test_features.py::test_softness_depends_on_the_ground_geometry`]
@@ -153,7 +153,7 @@ material coasts within 1.5 % of its target (wet clay: 4.4 %).
 
 **Elliptic cones and `impratio = 10`.** MuJoCo softens friction with the
 same `solref` as the normal direction, so on soft ground a body creeps
-sideways below `mu * N` (a box on dry sand slid at 0.48 instead of 0.70).
+sideways below `mu * N` (a 10 cm cube on dry sand slid at 0.47 instead of 0.70).
 A higher impratio stiffens friction again; it requires elliptic cones,
 which also approximate tyre friction better than the pyramidal default.
 
@@ -183,7 +183,7 @@ and every machine renders the same scene.
 throttle works on every surface, so it would show nothing about them. The
 agent has to *stop* at the goal (`rl/env.py`), and where to start braking
 depends on the ground: from 1.3 m/s the car stops in 0.24 m on dry
-asphalt and 1.2 m on ice, and dry sand slows it down by itself. The
+asphalt and about 1.3 m on ice, and dry sand slows it down by itself. The
 hand-written `BrakingController` shows the trade-off: assuming asphalt it
 overshoots on ice, assuming ice it is slow on asphalt.
 [`test_rl_env.py::test_the_surface_changes_where_to_brake`]
