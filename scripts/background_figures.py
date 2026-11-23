@@ -5,7 +5,8 @@
 Writes the small cart of examples/cart.xml as MuJoCo shows it (`cart.pdf`),
 the thesis car seen from above, with its dimensions and the parts that
 drive and steer it (`car.pdf`), and the contacts of the cart's rear wheel
-on a plane, a box and a height field (`contacts.pdf`). It renders offscreen; on a headless Linux machine run with MUJOCO_GL=osmesa
+on a plane, a box and a height field (`contacts.pdf`), and a pothole in
+cross-section as a height field and as a mesh (`pothole.pdf`). It renders offscreen; on a headless Linux machine run with MUJOCO_GL=osmesa
 (or egl).
 """
 
@@ -13,9 +14,10 @@ import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.patches import Circle, Polygon
 import mujoco
 import numpy as np
-from figure_style import AQUA, INK, WIDTH, YELLOW
+from figure_style import AQUA, INK, MUTED, ORANGE, WIDTH, YELLOW
 
 from surfaces_rl.scene import build_scene
 from surfaces_rl.srf import flat
@@ -378,6 +380,72 @@ def fig_contacts(out: Path) -> None:
     plt.close(fig)
 
 
+# The pothole of pothole.pdf: a cosine dent in a height-field row with 0.5 m
+# between samples. The units are only for drawing; the figure shows no scale.
+POTHOLE_X = np.arange(13) * 0.5
+POTHOLE_DEPTH, POTHOLE_HALF, POTHOLE_WHEEL = 0.6, 1.5, 0.62
+
+
+def pothole_profile() -> np.ndarray:
+    d = np.abs(POTHOLE_X - POTHOLE_X.mean())
+    dent = 0.5 * POTHOLE_DEPTH * (1 + np.cos(np.pi * d / POTHOLE_HALF))
+    return 1.0 - np.where(d < POTHOLE_HALF, dent, 0.0)
+
+
+def wheel_at_rest(x, z, cx, r) -> tuple[float, np.ndarray]:
+    """Height of a wheel of radius r centred above cx, lowered onto the
+    piecewise-linear ground (x, z), and the points where it touches it."""
+    xs = np.linspace(cx - r, cx + r, 20001)
+    need = np.interp(xs, x, z) + np.sqrt(np.clip(r**2 - (xs - cx) ** 2, 0, None))
+    i = np.argmax(need)
+    touch = np.array([xs[i], 2 * cx - xs[i]])  # the dent is symmetric
+    return need[i], np.stack([touch, np.interp(touch, x, z)], axis=1)
+
+
+def fig_pothole(out: Path) -> None:
+    x, z = POTHOLE_X, pothole_profile()
+    cx, r = x.mean(), POTHOLE_WHEEL
+    top = z.max()
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 1.25), layout="constrained")
+    for ax, title in zip(axes, ["height field", "mesh"]):
+        if title == "height field":
+            # A row of the grid in cross-section: one prism under each segment.
+            for i in range(len(x) - 1):
+                shade = "#e6e6e6" if i % 2 == 0 else "#cfcfcf"
+                corners = [(x[i], 0), (x[i], z[i]), (x[i + 1], z[i + 1]), (x[i + 1], 0)]
+                ax.add_patch(Polygon(corners, fc=shade, ec=MUTED, lw=0.4))
+            ax.plot(x, z, color=INK, lw=1.2, solid_capstyle="butt")
+            cz, touch = wheel_at_rest(x, z, cx, r)
+        else:
+            # The mesh itself, then what its convex hull adds above it.
+            ax.add_patch(
+                Polygon(
+                    [(x[0], 0), *zip(x, z), (x[-1], 0)], fc="#e6e6e6", ec=MUTED, lw=0.4
+                )
+            )
+            ax.add_patch(
+                Polygon(
+                    [*zip(x, z), (x[-1], top), (x[0], top)],
+                    fc="none",
+                    ec=MUTED,
+                    lw=0,
+                    hatch="////",
+                )
+            )
+            ax.plot([x[0], x[-1]], [top, top], color=INK, lw=1.2, ls=(0, (3, 2)))
+            cz, touch = top + r, np.array([[cx, top]])
+        ax.add_patch(Circle((cx, cz), r, fc="white", ec=INK, lw=1.2, zorder=3))
+        ax.plot(cx, cz, "o", color=INK, ms=1.5, zorder=4)
+        ax.plot(*touch.T, "o", color=ORANGE, ms=4.5, zorder=5)
+        ax.set_title(title, fontsize=8, color=INK)
+        ax.set_xlim(x[0] - 0.05, x[-1] + 0.05)
+        ax.set_ylim(-0.05, top + 2 * r + 0.1)
+        ax.set_aspect("equal")
+        ax.axis("off")
+    fig.savefig(out / "pothole.pdf")
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("results/figures"))
@@ -386,6 +454,7 @@ def main() -> None:
     fig_cart(out)
     fig_car(out)
     fig_contacts(out)
+    fig_pothole(out)
     print(f"wrote figures to {out}")
 
 
