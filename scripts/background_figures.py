@@ -2,9 +2,11 @@
 
     uv run --group thesis python scripts/background_figures.py --out results/figures
 
-Writes the small cart of examples/cart.xml as MuJoCo shows it (`cart.pdf`)
-and the thesis car seen from above, with its dimensions and the parts that
-drive and steer it (`car.pdf`). It renders offscreen; on a headless Linux machine run with MUJOCO_GL=osmesa
+Writes the small cart of examples/cart.xml as MuJoCo shows it (`cart.pdf`),
+the thesis car seen from above, with its dimensions and the parts that
+drive and steer it (`car.pdf`), and the contacts of the cart's rear wheel
+on a plane, a box and a height field, from above (`contacts.pdf`) and
+from low (`contacts_low.pdf`). It renders offscreen; on a headless Linux machine run with MUJOCO_GL=osmesa
 (or egl).
 """
 
@@ -277,6 +279,116 @@ def fig_car(out: Path) -> None:
     plt.close(fig)
 
 
+CONTACTS_HEIGHT = 1.25  # in, the height of one panel
+CELL = 0.025  # m, the height field's grid spacing and the checkerboard square
+GROUND_HALF = 2.0  # m, half the side of the box and of the height field
+REAR = (-0.15, 0.0, 0.0)  # where the cart's rear wheel touches the ground
+CONTACT_RGBA = (0.92, 0.41, 0.2, 1)
+
+
+def cart_on(kind: str, width: int, height: int) -> mujoco.MjModel:
+    """The cart of examples/cart.xml with its ground replaced by `kind`.
+
+    Only the rear wheel is drawn, half transparent, so that its contacts show.
+    The other parts stay in the model, so the wheel carries its share of the
+    cart's weight, but are moved to geom group 3, which the picture hides.
+    """
+    spec = mujoco.MjSpec.from_file(str(CART))
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = width, height
+    # No shadows: the hidden parts would still cast them.
+    spec.worldbody.add_light(
+        pos=[0, 0, 10],
+        dir=[0.3, 0.3, -1],
+        type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
+        castshadow=False,
+    )
+    # A light sky, for the low view that shows the horizon.
+    spec.add_texture(
+        name="sky",
+        type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+        builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+        rgb1=[1, 1, 1],
+        rgb2=[0.85, 0.88, 0.92],
+        width=512,
+        height=3072,
+    )
+    floor = add_look(spec, "floor", rgb=(0.75, 0.77, 0.8))
+    spec.material(floor).texrepeat = [1 / CELL, 1 / CELL]  # per metre
+    ground = spec.geom("ground")
+    ground.size = [GROUND_HALF, GROUND_HALF, 0.1]
+    ground.material = floor
+    if kind == "box":
+        ground.type = mujoco.mjtGeom.mjGEOM_BOX
+        ground.size = [GROUND_HALF, GROUND_HALF, 0.05]
+        ground.pos = [0, 0, -0.05]  # top face at z = 0, where the plane was
+    elif kind == "hfield":
+        n = round(2 * GROUND_HALF / CELL) + 1
+        field = spec.add_hfield(
+            name="field", nrow=n, ncol=n, size=[GROUND_HALF, GROUND_HALF, 0.01, 0.05]
+        )
+        field.userdata = [0.0] * (n * n)  # flat, so only the shape differs
+        ground.type = mujoco.mjtGeom.mjGEOM_HFIELD
+        ground.hfieldname = "field"
+    for geom in spec.geoms:
+        if geom.name != "ground":
+            geom.rgba = [0.1, 0.1, 0.1, 0.3]
+            if geom.parent.name != "rear":
+                geom.group = 3
+    return spec.compile()
+
+
+def fig_contacts(out: Path, name: str, distance: float, elevation: float) -> None:
+    width, height = round(WIDTH / 3 * DPI), round(CONTACTS_HEIGHT * DPI)
+    fig, axes = plt.subplots(
+        1, 3, figsize=(WIDTH, CONTACTS_HEIGHT + 0.18), gridspec_kw={"wspace": 0.04}
+    )
+    fig.subplots_adjust(0, 0, 1, 0.88)
+    grounds = [("plane", "plane"), ("box", "box"), ("hfield", "height field")]
+    for ax, (kind, title) in zip(axes, grounds, strict=True):
+        model = cart_on(kind, width, height)
+        data = mujoco.MjData(model)
+        for _ in range(1000):  # two seconds: the cart settles
+            mujoco.mj_step(model, data)
+        rear = model.body("rear").id
+        contacts = [
+            c
+            for c in data.contact
+            if rear in (model.geom_bodyid[c.geom1], model.geom_bodyid[c.geom2])
+        ]
+        cam = mujoco.MjvCamera()
+        cam.lookat[:] = REAR
+        cam.distance, cam.azimuth, cam.elevation = distance, 30.0, elevation
+        option = mujoco.MjvOption()
+        option.geomgroup[3] = 0
+        option.sitegroup[0] = 0
+        with mujoco.Renderer(model, height, width) as renderer:
+            renderer.update_scene(data, camera=cam, scene_option=option)
+            for c in contacts:
+                # MuJoCo puts a contact halfway into the overlap. On the box the
+                # wheel sinks 9 mm, which would bury the dot, so it is drawn on
+                # the ground surface, z = 0 for all three grounds.
+                on_ground = np.array([c.pos[0], c.pos[1], 0.0])
+                dot = renderer.scene.geoms[renderer.scene.ngeom]
+                mujoco.mjv_initGeom(
+                    dot,
+                    mujoco.mjtGeom.mjGEOM_SPHERE,
+                    np.full(3, 0.006),
+                    on_ground,
+                    np.eye(3).ravel(),
+                    np.array(CONTACT_RGBA, dtype=np.float32),
+                )
+                renderer.scene.ngeom += 1
+            pixels = renderer.render()
+        ax.imshow(pixels, interpolation="none")
+        ax.axis("off")
+        n = len(contacts)
+        ax.set_title(
+            f"{title}: {n} contact{'s' if n > 1 else ''}", fontsize=8, color=INK
+        )
+    fig.savefig(out / name, dpi=DPI)
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("results/figures"))
@@ -284,6 +396,9 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     fig_cart(out)
     fig_car(out)
+    fig_contacts(out, "contacts.pdf", distance=0.30, elevation=-40.0)
+    # A lower view of the same scene, to choose between the two.
+    fig_contacts(out, "contacts_low.pdf", distance=0.28, elevation=-12.0)
     print(f"wrote figures to {out}")
 
 
