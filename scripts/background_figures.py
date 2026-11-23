@@ -5,8 +5,7 @@
 Writes the small cart of examples/cart.xml as MuJoCo shows it (`cart.pdf`),
 the thesis car seen from above, with its dimensions and the parts that
 drive and steer it (`car.pdf`), and the contacts of the cart's rear wheel
-on a plane, a box and a height field, from above (`contacts.pdf`) and
-from low (`contacts_low.pdf`). It renders offscreen; on a headless Linux machine run with MUJOCO_GL=osmesa
+on a plane, a box and a height field (`contacts.pdf`). It renders offscreen; on a headless Linux machine run with MUJOCO_GL=osmesa
 (or egl).
 """
 
@@ -302,16 +301,6 @@ def cart_on(kind: str, width: int, height: int) -> mujoco.MjModel:
         type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
         castshadow=False,
     )
-    # A light sky, for the low view that shows the horizon.
-    spec.add_texture(
-        name="sky",
-        type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
-        builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
-        rgb1=[1, 1, 1],
-        rgb2=[0.85, 0.88, 0.92],
-        width=512,
-        height=3072,
-    )
     floor = add_look(spec, "floor", rgb=(0.75, 0.77, 0.8))
     spec.material(floor).texrepeat = [1 / CELL, 1 / CELL]  # per metre
     ground = spec.geom("ground")
@@ -337,7 +326,7 @@ def cart_on(kind: str, width: int, height: int) -> mujoco.MjModel:
     return spec.compile()
 
 
-def fig_contacts(out: Path, name: str, distance: float, elevation: float) -> None:
+def fig_contacts(out: Path) -> None:
     width, height = round(WIDTH / 3 * DPI), round(CONTACTS_HEIGHT * DPI)
     fig, axes = plt.subplots(
         1, 3, figsize=(WIDTH, CONTACTS_HEIGHT + 0.18), gridspec_kw={"wspace": 0.04}
@@ -357,7 +346,7 @@ def fig_contacts(out: Path, name: str, distance: float, elevation: float) -> Non
         ]
         cam = mujoco.MjvCamera()
         cam.lookat[:] = REAR
-        cam.distance, cam.azimuth, cam.elevation = distance, 30.0, elevation
+        cam.distance, cam.azimuth, cam.elevation = 0.30, 30.0, -40.0
         option = mujoco.MjvOption()
         option.geomgroup[3] = 0
         option.sitegroup[0] = 0
@@ -385,7 +374,7 @@ def fig_contacts(out: Path, name: str, distance: float, elevation: float) -> Non
         ax.set_title(
             f"{title}: {n} contact{'s' if n > 1 else ''}", fontsize=8, color=INK
         )
-    fig.savefig(out / name, dpi=DPI)
+    fig.savefig(out / "contacts.pdf", dpi=DPI)
     plt.close(fig)
 
 
@@ -396,9 +385,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     fig_cart(out)
     fig_car(out)
-    fig_contacts(out, "contacts.pdf", distance=0.30, elevation=-40.0)
-    # A lower view of the same scene, to choose between the two.
-    fig_contacts(out, "contacts_low.pdf", distance=0.28, elevation=-12.0)
+    fig_contacts(out)
     print(f"wrote figures to {out}")
 
 
