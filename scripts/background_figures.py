@@ -6,18 +6,23 @@ Writes the small cart of examples/cart.xml as MuJoCo shows it (`cart.pdf`),
 the thesis car seen from above, with its dimensions and the parts that
 drive and steer it (`car.pdf`), and the contacts of the cart's rear wheel
 on a plane, a box and a height field (`contacts.pdf`), and a pothole in
-cross-section as a height field and as a mesh (`pothole.pdf`). It renders offscreen; on a headless Linux machine run with MUJOCO_GL=osmesa
-(or egl).
+cross-section as a height field and as a mesh (`pothole.pdf`). For the
+section on RL, it draws the agent-environment loop of the driving task
+(`agent_loop.pdf`), PPO's clipped objective (`ppo_clip.pdf`) and a loop
+near the goal under a progress reward (`shaping.pdf`). `--only` draws a
+subset. It renders offscreen; on a headless Linux machine run with
+MUJOCO_GL=osmesa (or egl).
 """
 
 import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-from matplotlib.patches import Circle, Polygon
+from matplotlib.collections import LineCollection
+from matplotlib.patches import Circle, FancyBboxPatch, Polygon
 import mujoco
 import numpy as np
-from figure_style import AQUA, INK, MUTED, ORANGE, WIDTH, YELLOW
+from figure_style import AQUA, BLUE, GRID, INK, MUTED, ORANGE, WIDTH, YELLOW
 
 from surfaces_rl.scene import build_scene
 from surfaces_rl.srf import flat
@@ -446,16 +451,211 @@ def fig_pothole(out: Path) -> None:
     plt.close(fig)
 
 
+def _box(ax, x, y, w, h, **style) -> None:
+    ax.add_patch(
+        FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.04", **style)
+    )
+
+
+def _arrow(ax, start, end) -> None:
+    ax.annotate(
+        "",
+        xy=end,
+        xytext=start,
+        arrowprops={
+            "arrowstyle": "-|>",
+            "color": INK,
+            "lw": 1.2,
+            "shrinkA": 0,
+            "shrinkB": 0,
+            "mutation_scale": 9,
+        },
+    )
+
+
+def fig_agent_loop(out: Path) -> None:
+    """The agent-environment loop of the RL task, with the surface hidden."""
+    fig, ax = plt.subplots(figsize=(WIDTH, 1.55))
+    ax.set_position((0, 0, 1, 1))
+    ax.set_xlim(0, WIDTH)  # data units are inches
+    ax.set_ylim(0, 1.55)
+    ax.axis("off")
+    left, right = 1.55, 2.95  # where the arrows start and end
+    _box(ax, 0.02, 0.3, left - 0.02, 1.0, fc="#eef3fb", ec=BLUE, lw=1.2)
+    ax.text(left / 2, 1.08, "agent", ha="center", weight="bold", fontsize=8.5)
+    ax.text(
+        left / 2, 0.84, r"policy network $\pi(a \mid o)$", ha="center", fontsize=7.5
+    )
+    ax.text(
+        left / 2,
+        0.55,
+        "mean and spread\nof each action",
+        ha="center",
+        va="center",
+        fontsize=7,
+        color=MUTED,
+    )
+    _box(ax, right, 0.12, WIDTH - right - 0.02, 1.33, fc="#f6f6f4", ec=MUTED, lw=1.2)
+    mid = (right + WIDTH) / 2
+    ax.text(mid, 1.22, "environment (MuJoCo)", ha="center", weight="bold", fontsize=8.5)
+    ax.text(mid, 1.0, "car on the ground", ha="center", fontsize=7.5)
+    _box(
+        ax,
+        right + 0.18,
+        0.27,
+        WIDTH - right - 0.38,
+        0.55,
+        fc="#e4e3df",
+        ec=MUTED,
+        lw=0.8,
+        ls=(0, (3, 2)),
+    )
+    ax.text(
+        mid,
+        0.545,
+        "surface\nhidden from the agent",
+        ha="center",
+        va="center",
+        fontsize=7,
+        color=MUTED,
+    )
+    centre = (left + right) / 2
+    _arrow(ax, (left, 1.12), (right, 1.12))
+    ax.text(centre, 1.17, r"action $a_t$", ha="center", fontsize=7.5)
+    ax.text(centre, 1.36, "throttle, steering", ha="center", fontsize=7, color=MUTED)
+    _arrow(ax, (right, 0.72), (left, 0.72))
+    ax.text(centre, 0.77, r"observation $o_{t+1}$", ha="center", fontsize=7.5)
+    ax.text(centre, 0.66, "15 numbers", ha="center", va="top", fontsize=7, color=MUTED)
+    _arrow(ax, (right, 0.38), (left, 0.38))
+    ax.text(centre, 0.33, r"reward $r_t$", ha="center", va="top", fontsize=7.5)
+    fig.savefig(out / "agent_loop.pdf")
+    plt.close(fig)
+
+
+PPO_EPSILON = 0.2
+
+
+def fig_ppo_clip(out: Path) -> None:
+    """PPO's clipped objective for one action against the probability ratio."""
+    eps = PPO_EPSILON
+    r = np.linspace(0.0, 2.0, 401)
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 1.7), layout="constrained")
+    for ax, adv in zip(axes, (1.0, -1.0)):
+        clipped = np.minimum(r * adv, np.clip(r, 1 - eps, 1 + eps) * adv)
+        ax.plot(r, r * adv, color=MUTED, lw=1, ls=(0, (3, 2)), label="unclipped")
+        ax.plot(r, clipped, color=BLUE, label="PPO")
+        for edge in (1 - eps, 1 + eps):
+            ax.axvline(edge, color=MUTED, lw=0.6, ls=":")
+        ax.plot(1, adv, "o", color=ORANGE, zorder=5)
+        ax.set_xlim(0, 2)
+        ax.set_xticks([0, 1 - eps, 1, 1 + eps, 2], ["0", "0.8", "1", "1.2", "2"])
+        ax.set_yticks([])
+        ax.set_xlabel(r"$\pi_\mathrm{new}(a \mid o)\,/\,\pi_\mathrm{old}(a \mid o)$")
+        if adv > 0:
+            ax.set_title("advantage $A > 0$", fontsize=8, color=INK)
+            ax.set_ylabel("objective")
+            ax.text(
+                1.6,
+                1.1,
+                "no further gain",
+                ha="center",
+                va="top",
+                fontsize=7,
+                color=BLUE,
+            )
+            ax.legend(loc="upper left", fontsize=7, handlelength=1.6)
+        else:
+            ax.set_title("advantage $A < 0$", fontsize=8, color=INK)
+            ax.text(
+                0.4,
+                -0.9,
+                "no further gain",
+                ha="center",
+                va="top",
+                fontsize=7,
+                color=BLUE,
+            )
+            ax.text(
+                1.62,
+                -1.25,
+                "counts in full",
+                ha="center",
+                va="bottom",
+                fontsize=7,
+                color=BLUE,
+            )
+    fig.savefig(out / "ppo_clip.pdf")
+    plt.close(fig)
+
+
+def fig_shaping(out: Path) -> None:
+    """A loop near the goal, coloured by the sign of its progress reward."""
+    goal = np.array([0.0, 0.0])
+    t = np.linspace(0, 2 * np.pi, 400)
+    loop = np.stack([1.9 + 0.65 * np.cos(t), 0.2 + 0.65 * np.sin(t)], axis=1)
+    dist = np.linalg.norm(loop - goal, axis=1)
+    progress = -np.diff(dist)  # the change of the potential -distance
+    segments = np.stack([loop[:-1], loop[1:]], axis=1)
+    colors = [ORANGE if p > 0 else BLUE for p in progress]
+
+    fig, ax = plt.subplots(figsize=(WIDTH * 0.62, 1.8))
+    for radius in np.arange(0.5, 3.1, 0.5):
+        ax.add_patch(Circle(goal, radius, fc="none", ec=GRID, lw=0.8))
+    ax.add_collection(LineCollection(segments, colors=colors, lw=2))
+    for i in (100, 300):  # the car drives the loop counterclockwise
+        ax.annotate(
+            "",
+            xy=loop[i + 8],
+            xytext=loop[i],
+            arrowprops={
+                "arrowstyle": "-|>",
+                "color": colors[i],
+                "lw": 0,
+                "mutation_scale": 11,
+            },
+        )
+    ax.plot(*goal, "*", color=INK, ms=9)
+    ax.text(0.0, -0.3, "goal", ha="center", va="top", fontsize=8)
+    ax.text(1.9, 1.0, "closer: $+$", ha="center", fontsize=7, color=ORANGE)
+    ax.text(1.9, -0.68, "further: $-$", ha="center", va="top", fontsize=7, color=BLUE)
+    ax.text(
+        2.75,
+        0.2,
+        "loop:\n$+$ and $-$\ncancel",
+        ha="left",
+        va="center",
+        fontsize=7,
+        color=MUTED,
+    )
+    ax.set_xlim(-0.6, 3.6)
+    ax.set_ylim(-1.0, 1.1)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.savefig(out / "shaping.pdf", bbox_inches="tight", pad_inches=0.02)
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("results/figures"))
-    out = parser.parse_args().out
-    out.mkdir(parents=True, exist_ok=True)
-    fig_cart(out)
-    fig_car(out)
-    fig_contacts(out)
-    fig_pothole(out)
-    print(f"wrote figures to {out}")
+    parser.add_argument(
+        "--only", nargs="*", help="names of figures to draw, e.g. ppo_clip"
+    )
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    figures = {
+        "cart": fig_cart,
+        "car": fig_car,
+        "contacts": fig_contacts,
+        "pothole": fig_pothole,
+        "agent_loop": fig_agent_loop,
+        "ppo_clip": fig_ppo_clip,
+        "shaping": fig_shaping,
+    }
+    for name, draw in figures.items():
+        if not args.only or name in args.only:
+            draw(args.out)
+    print(f"wrote figures to {args.out}")
 
 
 if __name__ == "__main__":
