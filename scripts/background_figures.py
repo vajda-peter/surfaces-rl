@@ -8,8 +8,7 @@ drive and steer it (`car.pdf`), and the contacts of the cart's rear wheel
 on a plane, a box and a height field (`contacts.pdf`), and a pothole in
 cross-section as a height field and as a mesh (`pothole.pdf`). For the
 section on RL, it draws the agent-environment loop of the driving task
-(`agent_loop.pdf`), PPO's clipped objective (`ppo_clip.pdf`) and a loop
-near the goal under a progress reward (`shaping.pdf`). `--only` draws a
+(`agent_loop.pdf`) and PPO's clipped objective (`ppo_clip.pdf`). `--only` draws a
 subset. It renders offscreen; on a headless Linux machine run with
 MUJOCO_GL=osmesa (or egl).
 """
@@ -18,11 +17,10 @@ import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-from matplotlib.collections import LineCollection
 from matplotlib.patches import Circle, FancyBboxPatch, Polygon
 import mujoco
 import numpy as np
-from figure_style import AQUA, BLUE, GRID, INK, MUTED, ORANGE, WIDTH, YELLOW
+from figure_style import AQUA, BLUE, INK, MUTED, ORANGE, WIDTH, YELLOW
 
 from surfaces_rl.scene import build_scene
 from surfaces_rl.srf import flat
@@ -525,7 +523,15 @@ def fig_agent_loop(out: Path) -> None:
     ax.text(centre, 1.36, "throttle, steering", ha="center", fontsize=7, color=MUTED)
     _arrow(ax, (right, 0.72), (left, 0.72))
     ax.text(centre, 0.77, r"observation $o_{t+1}$", ha="center", fontsize=7.5)
-    ax.text(centre, 0.66, "15 numbers", ha="center", va="top", fontsize=7, color=MUTED)
+    ax.text(
+        centre,
+        0.66,
+        "goal, speeds, wheels, tilt",
+        ha="center",
+        va="top",
+        fontsize=7,
+        color=MUTED,
+    )
     _arrow(ax, (right, 0.38), (left, 0.38))
     ax.text(centre, 0.33, r"reward $r_t$", ha="center", va="top", fontsize=7.5)
     fig.savefig(out / "agent_loop.pdf")
@@ -588,53 +594,6 @@ def fig_ppo_clip(out: Path) -> None:
     plt.close(fig)
 
 
-def fig_shaping(out: Path) -> None:
-    """A loop near the goal, coloured by the sign of its progress reward."""
-    goal = np.array([0.0, 0.0])
-    t = np.linspace(0, 2 * np.pi, 400)
-    loop = np.stack([1.9 + 0.65 * np.cos(t), 0.2 + 0.65 * np.sin(t)], axis=1)
-    dist = np.linalg.norm(loop - goal, axis=1)
-    progress = -np.diff(dist)  # the change of the potential -distance
-    segments = np.stack([loop[:-1], loop[1:]], axis=1)
-    colors = [ORANGE if p > 0 else BLUE for p in progress]
-
-    fig, ax = plt.subplots(figsize=(WIDTH * 0.62, 1.8))
-    for radius in np.arange(0.5, 3.1, 0.5):
-        ax.add_patch(Circle(goal, radius, fc="none", ec=GRID, lw=0.8))
-    ax.add_collection(LineCollection(segments, colors=colors, lw=2))
-    for i in (100, 300):  # the car drives the loop counterclockwise
-        ax.annotate(
-            "",
-            xy=loop[i + 8],
-            xytext=loop[i],
-            arrowprops={
-                "arrowstyle": "-|>",
-                "color": colors[i],
-                "lw": 0,
-                "mutation_scale": 11,
-            },
-        )
-    ax.plot(*goal, "*", color=INK, ms=9)
-    ax.text(0.0, -0.3, "goal", ha="center", va="top", fontsize=8)
-    ax.text(1.9, 1.0, "closer: $+$", ha="center", fontsize=7, color=ORANGE)
-    ax.text(1.9, -0.68, "further: $-$", ha="center", va="top", fontsize=7, color=BLUE)
-    ax.text(
-        2.75,
-        0.2,
-        "loop:\n$+$ and $-$\ncancel",
-        ha="left",
-        va="center",
-        fontsize=7,
-        color=MUTED,
-    )
-    ax.set_xlim(-0.6, 3.6)
-    ax.set_ylim(-1.0, 1.1)
-    ax.set_aspect("equal")
-    ax.axis("off")
-    fig.savefig(out / "shaping.pdf", bbox_inches="tight", pad_inches=0.02)
-    plt.close(fig)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("results/figures"))
@@ -650,7 +609,6 @@ def main() -> None:
         "pothole": fig_pothole,
         "agent_loop": fig_agent_loop,
         "ppo_clip": fig_ppo_clip,
-        "shaping": fig_shaping,
     }
     for name, draw in figures.items():
         if not args.only or name in args.only:
