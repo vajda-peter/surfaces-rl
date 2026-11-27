@@ -1,12 +1,5 @@
 # A guided tour of surfaces-rl
 
-This file is for someone opening the code for the first time. It explains
-what the pieces are, how they fit together, and why they look the way they
-do. The README covers installation and commands; `sources.md` lists the
-literature and the MuJoCo documentation each decision rests on.
-
-## What the code does, in one paragraph
-
 A real surface (dry asphalt, ice, dry sand, ...) is described by what the
 literature measures: a friction coefficient, a rolling resistance
 coefficient and, for soils, Bekker parameters that predict how deep a wheel
