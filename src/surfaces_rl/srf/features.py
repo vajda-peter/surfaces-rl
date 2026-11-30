@@ -25,7 +25,7 @@ materials barely notice (< 0.3 mm). For soft soils, calibrate on the
 geometry you drive on: `calibrate(material, ground=course)`. That covers
 boxes only: soils are not calibrated on height fields, and a height field
 also raises the rolling resistance of every material (dry asphalt coasts
-with 0.019 instead of 0.015 on a 2 cm grid, dry sand with 0.30 instead of
+with 0.020 instead of 0.015 on a 2 cm grid, dry sand with 0.30 instead of
 0.24).
 
 Sizes are in metres, and features know nothing about the vehicle. What a
