@@ -32,18 +32,21 @@ class Appearance:
     reflectance: float = 0.0
 
 
-def _mix(a: np.ndarray, rgb0, rgb1) -> np.ndarray:
+RGB = tuple[float, float, float]
+
+
+def _mix(a: np.ndarray, rgb0: RGB, rgb1: RGB) -> np.ndarray:
     """Map a [0, 1] field linearly onto a colour ramp from rgb0 to rgb1."""
     lo, hi = np.asarray(rgb0, float), np.asarray(rgb1, float)
     return lo + a[..., None] * (hi - lo)
 
 
-def _grain(rng, size: int, amount: float) -> np.ndarray:
+def _grain(rng: np.random.Generator, size: int, amount: float) -> np.ndarray:
     """Per-pixel brightness jitter, the fine texture of sand or asphalt."""
     return 1 + amount * (rng.random((size, size)) - 0.5)
 
 
-def _asphalt(rng, n, wet=False):
+def _asphalt(rng: np.random.Generator, n: int, wet: bool = False) -> np.ndarray:
     base = _mix(fbm(rng, n, cells=8, octaves=5), (0.17, 0.17, 0.18), (0.29, 0.29, 0.3))
     img = base * _grain(rng, n, 0.5)[..., None]
     stones = rng.random((n, n)) > 0.985  # light aggregate chips
@@ -55,22 +58,22 @@ def _asphalt(rng, n, wet=False):
     return img
 
 
-def _concrete_wet(rng, n):
+def _concrete_wet(rng: np.random.Generator, n: int) -> np.ndarray:
     mottling = fbm(rng, n, cells=4, octaves=6, persistence=0.6)
     img = _mix(mottling, (0.36, 0.36, 0.35), (0.5, 0.5, 0.48))
     return img * _grain(rng, n, 0.15)[..., None]
 
 
-def _gravel(rng, n):
+def _gravel(rng: np.random.Generator, n: int) -> np.ndarray:
     f1, f2, ids = cellular(rng, n, 40)  # ~2.5 cm stones
-    shade = np.random.default_rng(int(rng.integers(1 << 31))).random(ids.max() + 1)
+    shade = rng.random(ids.max() + 1)
     stone = _mix(shade[ids], (0.42, 0.4, 0.37), (0.7, 0.68, 0.64))
     edge = np.clip((f2 - f1) * 6, 0, 1)  # dark gaps between stones
     shading = 1 - 0.5 * f1  # rounder look: darker towards the stone's rim
     return stone * (shading * (0.35 + 0.65 * edge))[..., None]
 
 
-def _earth(rng, n, wet=False):
+def _earth(rng: np.random.Generator, n: int, wet: bool = False) -> np.ndarray:
     lo, hi = (
         ((0.2, 0.14, 0.09), (0.33, 0.24, 0.16))
         if wet
@@ -85,12 +88,12 @@ def _earth(rng, n, wet=False):
     return img * _grain(rng, n, 0.2)[..., None]
 
 
-def _snow_packed(rng, n):
+def _snow_packed(rng: np.random.Generator, n: int) -> np.ndarray:
     img = _mix(fbm(rng, n, cells=4, octaves=5), (0.82, 0.85, 0.9), (0.97, 0.98, 1.0))
     return img * _grain(rng, n, 0.05)[..., None]
 
 
-def _ice(rng, n):
+def _ice(rng: np.random.Generator, n: int) -> np.ndarray:
     img = _mix(fbm(rng, n, cells=3, octaves=4), (0.62, 0.76, 0.86), (0.8, 0.9, 0.96))
     f1, f2, _ = cellular(rng, n, 4)
     cracks = (f2 - f1) < 0.015  # thin white fracture lines along cell borders
@@ -98,7 +101,9 @@ def _ice(rng, n):
     return img
 
 
-def _sand(rng, n, lo, hi, ripples=True):
+def _sand(
+    rng: np.random.Generator, n: int, lo: RGB, hi: RGB, ripples: bool = True
+) -> np.ndarray:
     field = fbm(rng, n, cells=4, octaves=4)
     if ripples:
         y = np.arange(n)[:, None] / n
@@ -109,7 +114,7 @@ def _sand(rng, n, lo, hi, ripples=True):
     return _mix(field, lo, hi) * _grain(rng, n, 0.35)[..., None]
 
 
-def _loam(rng, n, wet=False):
+def _loam(rng: np.random.Generator, n: int, wet: bool = False) -> np.ndarray:
     lo, hi = (
         ((0.18, 0.13, 0.09), (0.3, 0.22, 0.15))
         if wet
@@ -124,7 +129,7 @@ def _loam(rng, n, wet=False):
     return img * _grain(rng, n, 0.25)[..., None]
 
 
-def _clay(rng, n, wet=False):
+def _clay(rng: np.random.Generator, n: int, wet: bool = False) -> np.ndarray:
     lo, hi = (
         ((0.3, 0.15, 0.08), (0.42, 0.22, 0.12))
         if wet
@@ -158,12 +163,12 @@ RECIPES: dict[str, Recipe] = {
     "clay_wet": lambda rng, n: _clay(rng, n, wet=True),
 }
 
-_GLOSSY = Appearance("", specular=0.6, shininess=0.7, reflectance=0.15)
+_WET_FINISH = {"specular": 0.6, "shininess": 0.7, "reflectance": 0.15}
 
 APPEARANCES: dict[str, Appearance] = (
     {name: Appearance(name) for name in RECIPES}
     | {
-        name: Appearance(name, _GLOSSY.specular, _GLOSSY.shininess, _GLOSSY.reflectance)
+        name: Appearance(name, **_WET_FINISH)
         for name in ("asphalt_wet", "concrete_wet", "earth_wet", "loam_wet", "clay_wet")
     }
     | {

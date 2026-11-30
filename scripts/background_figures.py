@@ -27,6 +27,8 @@ from surfaces_rl.srf import flat
 from surfaces_rl.srf.textures import add_look
 from surfaces_rl.vehicles import build_car
 
+# ---------------------------------------------------------------- cart (MuJoCo render)
+
 CART = Path(__file__).parent.parent / "examples" / "cart.xml"
 DPI = 300
 HEIGHT = 1.8  # in; with its listing, this figure has to fit on one page
@@ -142,6 +144,8 @@ def fig_cart(out: Path) -> None:
     fig.savefig(out / "cart.pdf", dpi=DPI)
     plt.close(fig)
 
+
+# ---------------------------------------------------------------- car plan (orthographic)
 
 CAR_HEIGHT = 2.1  # in
 CAR_VIEW = 0.5  # m, the height of the ground the picture shows
@@ -283,6 +287,8 @@ def fig_car(out: Path) -> None:
     plt.close(fig)
 
 
+# ---------------------------------------------------------------- wheel contacts
+
 CONTACTS_HEIGHT = 1.25  # in, the height of one panel
 CELL = 0.025  # m, the height field's grid spacing and the checkerboard square
 GROUND_HALF = 2.0  # m, half the side of the box and of the height field
@@ -383,6 +389,8 @@ def fig_contacts(out: Path) -> None:
     plt.close(fig)
 
 
+# ---------------------------------------------------------------- pothole cross-section
+
 # The pothole of pothole.pdf: a cosine dent in a height-field row with 0.5 m
 # between samples. The units are only for drawing; the figure shows no scale.
 POTHOLE_X = np.arange(13) * 0.5
@@ -447,6 +455,9 @@ def fig_pothole(out: Path) -> None:
         ax.axis("off")
     fig.savefig(out / "pothole.pdf")
     plt.close(fig)
+
+
+# ---------------------------------------------------------------- RL diagrams
 
 
 def _box(ax, x, y, w, h, **style) -> None:

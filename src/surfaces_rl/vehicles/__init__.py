@@ -5,6 +5,6 @@ origin with its wheels touching z = 0. Vehicle geoms use the default
 contact priority, so surface parameters always win (see `srf.contact`).
 """
 
-from surfaces_rl.vehicles.car import CarParams, build_car
+from surfaces_rl.vehicles.car import WHEELS, CarParams, build_car
 
-__all__ = ["CarParams", "build_car"]
+__all__ = ["WHEELS", "CarParams", "build_car"]

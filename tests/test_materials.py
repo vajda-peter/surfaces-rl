@@ -102,6 +102,7 @@ def test_softer_ground_is_slower():
 
 @pytest.mark.parametrize("name", sorted(TOO_SOFT))
 def test_too_soft_soils_are_rejected(name):
-    assert TOO_SOFT[name].targets(wheel_contact()).sinkage > ground_clearance()
+    sinkage = TOO_SOFT[name].targets(wheel_contact()).sinkage
+    assert sinkage is not None and sinkage > ground_clearance()
     with pytest.raises(ValueError, match="ground clearance"):
         calibrate(TOO_SOFT[name])

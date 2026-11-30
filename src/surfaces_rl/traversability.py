@@ -20,14 +20,16 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from surfaces_rl.scene import build_scene
+from surfaces_rl.scene import build_scene, quat_upright, quat_yaw
 from surfaces_rl.srf import ContactMaterial
 from surfaces_rl.srf.features import Feature, Gap, Pothole, Rough, Slope, Step, course
 from surfaces_rl.vehicles import CarParams, build_car
 
 FINISH = 2.0  # m of flat track after the last feature
 CLEARED = 0.5  # m past the last feature the chassis must reach: the whole car
-STUCK_AFTER = 3.0  # s without 1 cm of progress ends a run early
+STUCK_AFTER = 3.0  # s without PROGRESS_EPS of progress ends a run early
+PROGRESS_EPS = 0.01  # m, minimum forward gain that resets the stuck timer
+UPRIGHT_THRESHOLD = 0.5  # z of chassis up-axis below which the car has tipped
 MIN_SPEED = 0.1  # m/s; the default time limit lets the car crawl this slowly
 # Steering controller: steer = -(K_LATERAL * y + K_HEADING * yaw), clipped.
 K_LATERAL = 1.0  # rad per m off the centre line
@@ -78,8 +80,8 @@ def drive_course(
     furthest, last_progress = -math.inf, 0.0
     while data.time < seconds:
         x, y = data.sensor("car/pos").data[:2]
-        w, qx, qy, qz = data.sensor("car/quat").data
-        yaw = math.atan2(2 * (w * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz))
+        quat = data.sensor("car/quat").data
+        yaw = quat_yaw(quat)
         data.ctrl[steer] = np.clip(
             -(K_LATERAL * y + K_HEADING * yaw), -p.max_steer, p.max_steer
         )
@@ -87,10 +89,9 @@ def drive_course(
 
         if x > goal:
             return Run(True, data.time, float(x), False)
-        upright = 1 - 2 * (qx * qx + qy * qy)
-        if upright < 0.5:
+        if quat_upright(quat) < UPRIGHT_THRESHOLD:
             return stopped(max(furthest, float(x)), tipped=True)
-        if x > furthest + 0.01:
+        if x > furthest + PROGRESS_EPS:
             furthest, last_progress = float(x), data.time
         elif data.time - last_progress > STUCK_AFTER:
             break

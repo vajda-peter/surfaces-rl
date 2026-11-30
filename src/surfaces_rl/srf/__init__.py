@@ -6,7 +6,7 @@ ground or a `course` of terrain features. Surface geoms carry a
 friction and softness of every contact made with it.
 """
 
-from surfaces_rl.srf.contact import SURFACE_PRIORITY, ContactMaterial
+from surfaces_rl.srf.contact import SURFACE_PRIORITY, ContactMaterial, Ground
 from surfaces_rl.srf.features import (
     Feature,
     Gap,
@@ -26,6 +26,7 @@ __all__ = [
     "ContactMaterial",
     "Feature",
     "Gap",
+    "Ground",
     "Material",
     "Patch",
     "Pothole",

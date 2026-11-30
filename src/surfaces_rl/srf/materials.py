@@ -86,9 +86,21 @@ class Material:
     # Deformable surfaces: everything derived from Bekker soil parameters.
     soil: tm.BekkerSoil | None = None
 
+    def __post_init__(self) -> None:
+        if self.soil is None:
+            if self.mu_peak is None or self.crr is None:
+                raise ValueError(
+                    f"{self.name}: rigid material requires mu_peak and crr"
+                )
+        elif self.mu_peak is not None or self.crr is not None:
+            raise ValueError(
+                f"{self.name}: specify either Bekker soil or rigid mu_peak/crr, not both"
+            )
+
     def targets(self, wheel: WheelContact) -> Targets:
         if self.soil is None:
-            assert self.mu_peak is not None and self.crr is not None
+            if self.mu_peak is None or self.crr is None:
+                raise ValueError(f"{self.name}: missing mu_peak or crr")
             return Targets(self.mu_peak, self.crr, None)
         z = self.soil.static_sinkage(wheel.load, wheel.width, wheel.diameter)
         return Targets(

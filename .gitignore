@@ -17,18 +17,15 @@ coverage.xml
 # Notebooks (if ever used for exploration)
 .ipynb_checkpoints/
 
-# Experiment artifacts — accessible via `make eval`, never committed.
+# Generated experiment artifacts, figures, and scratch files
 results/*
 !results/.gitkeep
 data/*
 !data/.gitkeep
 
-# OS / editor
+# OS / editor / local tooling
 .DS_Store
 *.swp
 .vscode/
 .idea/
-.pytest_cache/
-
 .claude/
-OVERVIEW.md

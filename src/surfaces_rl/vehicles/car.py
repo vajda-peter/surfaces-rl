@@ -31,6 +31,9 @@ from surfaces_rl.spec import new_spec
 VEHICLE_CONTYPE = 2
 VEHICLE_CONAFFINITY = 1
 
+# Wheel body/geom names in consistent order across calibration, sensors, and RL.
+WHEELS: tuple[str, ...] = ("rear_left", "rear_right", "front_left", "front_right")
+
 # MuJoCo cylinders have their axis along local z. Wheels spin about y,
 # so rotate the geom by 90 degrees about x.
 _Z_TO_Y = [np.cos(np.pi / 4), np.sin(np.pi / 4), 0.0, 0.0]
@@ -187,7 +190,7 @@ def _add_sensors(spec: mujoco.MjSpec) -> None:
         ("gyro", s.mjSENS_GYRO),  # angular velocity in the car's own frame
     ):
         spec.add_sensor(name=name, type=kind, objtype=site, objname="imu")
-    for wheel in ("rear_left", "rear_right", "front_left", "front_right"):
+    for wheel in WHEELS:
         spec.add_sensor(
             name=f"{wheel}_speed",
             type=s.mjSENS_JOINTVEL,

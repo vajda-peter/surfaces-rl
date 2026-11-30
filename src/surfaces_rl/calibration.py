@@ -24,21 +24,17 @@ Like `scene`, this module knows both surfaces and vehicles.
 """
 
 import math
-from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 
 import mujoco
 import numpy as np
 
-from surfaces_rl.scene import IMPRATIO, TIMESTEP, build_scene
+from surfaces_rl.scene import TIMESTEP, apply_simulation_options, build_scene
 from surfaces_rl.spec import new_spec
-from surfaces_rl.srf import ContactMaterial, flat
+from surfaces_rl.srf import ContactMaterial, Ground, flat
 from surfaces_rl.srf.materials import Material, Targets, WheelContact, contact_material
-from surfaces_rl.vehicles import CarParams, build_car
-
-# Builds a ground surface from contact parameters, e.g. `flat` or `course`.
-Ground = Callable[[ContactMaterial], mujoco.MjSpec]
+from surfaces_rl.vehicles import WHEELS, CarParams, build_car
 
 GRAVITY = 9.81
 # Rigid surfaces keep MuJoCo's default solref. It cannot be made much stiffer:
@@ -47,9 +43,9 @@ RIGID_SOLREF = (0.02, 1.0)
 # Critically damped: the drop test shows dampratio < 1 bounces off the
 # ground, which no surface in the library should do.
 DAMPRATIO = 1.0
-WHEELS = ("rear_left", "rear_right", "front_left", "front_right")
 # Pull test: speed (m/s) above which the plate counts as sliding.
 SLIP_SPEED = 0.01
+BISECTION_STEPS = 30
 
 
 def wheel_contact(p: CarParams = CarParams()) -> WheelContact:
@@ -114,7 +110,7 @@ def coast_down(
     is pushed out of soft ground: the car's sinkage exists only at rest.
     (MuJoCo docs: Computation -> Physical realism and soft contacts.)
     """
-    p = CarParams(**{**p.__dict__, "drive_damping": 0.0, "bearing_damping": 0.0})
+    p = replace(p, drive_damping=0.0, bearing_damping=0.0)
     model = build_scene(flat(contact), build_car(p)).compile()
     data = mujoco.MjData(model)
     for _ in range(round(1.0 / model.opt.timestep)):  # settle into the ground
@@ -163,9 +159,7 @@ def pull_test(contact: ContactMaterial, rate: float = 0.05) -> float:
     body.add_geom(type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.05, 0.05, 0.005], mass=1.0)
     spec = flat(contact)
     spec.attach(plate, prefix="plate/", frame=spec.worldbody.add_frame())
-    spec.option.timestep = TIMESTEP
-    spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
-    spec.option.impratio = IMPRATIO
+    apply_simulation_options(spec)
     model = spec.compile()
     data = mujoco.MjData(model)
     bid = model.body("plate/plate").id
@@ -236,7 +230,8 @@ def calibrate_timeconst(
         return measure_sinkage(c, p, ground=ground)
 
     lo, hi = math.log(2 * TIMESTEP), math.log(2.0)
-    for _ in range(30):
+    mid = (lo + hi) / 2
+    for _ in range(BISECTION_STEPS):
         mid = (lo + hi) / 2
         z = sinkage(math.exp(mid))
         if abs(z - target_sinkage) <= rtol * target_sinkage:

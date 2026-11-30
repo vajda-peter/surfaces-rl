@@ -1,172 +1,181 @@
 # surfaces-rl
 
-**Surface Modeling for Multi-Surface RL** — bachelor thesis, FI MUNI.
+**Surface Modeling for Multi-Surface RL** — practical part of the bachelor thesis at FI MUNI.
 
-Investigates how to represent surfaces and terrain features in MuJoCo for
-reinforcement learning:
+This repository investigates how to represent real-world surfaces and terrain
+features in [MuJoCo](https://mujoco.org/) for reinforcement learning:
 
-1. how surface characteristics (friction, softness, rolling resistance) are
-   modelled in MuJoCo and how they relate to real materials, and which terrain
-   features (slopes, steps, rough ground, potholes, gaps) a vehicle can traverse;
-2. a small library of representative surfaces and terrain features;
-3. an evaluation of the library in a simple RL setup with a wheeled agent.
+1. **Surface modelling and calibration** — mapping literature friction, rolling
+   resistance, and Bekker soil parameters onto MuJoCo contact parameters for a
+   given vehicle, and verifying the result with virtual experiments.
+2. **A reusable surface & terrain library (`srf`)** — 14 calibrated surface
+   materials (rigid roads to deformable soils), 6 procedural terrain features
+   (steps, slopes, gaps, rough ground, potholes, material patches), procedural
+   textures, and traversability measurements.
+3. **RL evaluation (`rl`)** — a PPO-trained wheeled agent that must drive to a
+   goal and stop on surfaces hidden from its observation, testing
+   interpolation, extrapolation, and unseen terrain features.
 
-New to the code? Start with [OVERVIEW.md](OVERVIEW.md), a guided tour of
-how the pieces fit together and why.
+For architecture, MuJoCo design rationale, extension guides, and known
+limitations, read **[OVERVIEW.md](OVERVIEW.md)**. For the full literature and
+MuJoCo documentation references, see **[sources.md](sources.md)**.
 
 ---
 
-## Reproducing this repo from a clone
+## Quick start
 
-You need only `git` and [`uv`](https://docs.astral.sh/uv/) on your PATH.
+Only `git` and [`uv`](https://docs.astral.sh/uv/) are required. `uv.lock` pins
+Python 3.12 and every transitive dependency (including MuJoCo 3.3.7) for
+reproducible runs across machines.
 
 ```bash
-git clone <this-repo> && cd surfaces-rl
-uv sync          # creates .venv from uv.lock; installs the pinned interpreter + deps
-uv run pytest    # all tests should pass
+uv sync                     # core environment (Python 3.12, MuJoCo 3.3.7, NumPy)
+uv run pytest               # 109 core physics & library tests (~7 s; 2 RL modules skipped)
+
+# Optional: include RL training/evaluation dependencies (Gymnasium, SB3, CPU PyTorch)
+uv sync --extra rl
+uv run pytest               # full suite: 127 tests (~20 s)
 ```
 
-That's it. `uv.lock` pins every transitive dependency and the Python interpreter version (3.12), so repeat runs on any machine resolve to the same environment the thesis artifacts were produced from.
+> **Why Python 3.12?** MuJoCo 3.3.7 does not ship wheels for Python 3.14;
+> `.python-version` and `requires-python` enforce Python 3.12 automatically.
 
-> **Why Python 3.12?** MuJoCo 3.3.7 does not ship wheels for 3.14; the project interpreter is pinned in `.python-version` and `requires-python` to keep that constraint machine-enforced.
+### Minimal Python example
 
-## Try it
+Calibrate ice for the RC car and drive it at full throttle for two seconds
+(thesis Chapter 6, Listing 6.1):
 
-```bash
-uv run surfaces-rl check                  # drive 3 s on asphalt, print a report
-uv run surfaces-rl check --friction 0.05  # same on ice: the rear wheels spin
-uv run surfaces-rl check --material dry_sand  # a calibrated library material
-uv run surfaces-rl check --course --material ice  # every terrain feature; stops at the slope
-uv run surfaces-rl materials              # calibrate all materials, targets vs sim
-uv run surfaces-rl features               # largest step, gap, slope, ... per material (minutes)
-uv run mjpython -m surfaces_rl view       # interactive viewer (macOS needs mjpython)
-uv run mjpython -m surfaces_rl view --course --material gravel  # drive the terrain course
-uv run python -m surfaces_rl view         # interactive viewer (Linux/Windows)
+```python
+import mujoco
+from surfaces_rl.calibration import calibrate
+from surfaces_rl.scene import build_scene
+from surfaces_rl.srf import MATERIALS, flat
+from surfaces_rl.vehicles import build_car
+
+ice = calibrate(MATERIALS["ice"])
+model = build_scene(flat(ice), build_car()).compile()
+data = mujoco.MjData(model)
+data.ctrl[model.actuator("car/throttle").id] = 1.0
+for _ in range(1000):  # 1000 steps of 2 ms
+    mujoco.mj_step(model, data)
+print(data.sensor("car/pos").data)  # ~0.7 m forward: the rear wheels spin
 ```
 
-In the viewer: **up/down** change throttle, **left/right** steer, **End** stops.
+---
 
-## Surface materials
+## Command-line tool (`surfaces-rl`)
 
-`srf/materials.py` holds 14 materials (asphalt, gravel, ice, sand, clay, ...)
-described by literature values: friction (Wong), rolling resistance
-(Wong, Bosch) and, for soils, Bekker soil parameters. `calibration.py` turns
-them into MuJoCo `friction`/`solref` for a given vehicle and checks the
-result with virtual experiments (sinkage, coast-down, pull test, drop test).
-Each material also has a look (`srf/textures.py`): a procedural texture
-generated from tileable value and cellular noise, plus gloss for wet
-surfaces and ice. Nothing is downloaded; the textures are visual only.
-
-Thesis figures and the materials table:
+Run `uv run surfaces-rl --help` or `uv run surfaces-rl <command> --help` for
+command-specific options:
 
 ```bash
-uv run --group thesis python scripts/surface_figures.py --out results/figures
-# headless Linux: prefix with MUJOCO_GL=osmesa for the rendered gallery
-```
+# Quick driving checks
+uv run surfaces-rl check                             # 3 s full throttle on default asphalt
+uv run surfaces-rl check --friction 0.05             # low friction: rear wheels spin
+uv run surfaces-rl check --material dry_sand         # calibrated library material
+uv run surfaces-rl check --course --material ice     # demo course (stops at the slope)
 
-## Terrain features
+# Calibration & traversability tables
+uv run surfaces-rl materials                         # all 14 materials: targets vs simulation
+uv run surfaces-rl features                          # largest step, gap, slope, ... (~1.5 min)
 
-`srf/features.py` builds straight courses with steps, slopes, gaps, rough
-ground, potholes and patches of another material, all carrying a surface
-material. Boxes model flat faces; height fields model rough ground and
-potholes. `traversability.py` drives the car over them and measures the
-largest feature it gets past, e.g. on dry asphalt a 32 mm step (0.63 of
-the wheel radius) and a 19° slope (the car's breakover angle).
+# Interactive viewer (arrow keys: throttle/steer, End: stop)
+uv run mjpython -m surfaces_rl view                  # macOS requires mjpython
+uv run mjpython -m surfaces_rl view --course --material gravel
+uv run python -m surfaces_rl view                    # Linux / Windows
 
-Thesis figure and table (`feature_gallery.pdf`, `features_table.tex`):
+# Regenerate readable MJCF files in models/
+uv run surfaces-rl export
 
-```bash
-uv run --group thesis python scripts/feature_figures.py --out results/figures
-```
-
-## RL evaluation
-
-`rl/` trains the car with PPO (Stable-Baselines3) to drive to a goal 2-4 m
-ahead and stop there. Every episode a surface is drawn from the library and
-hidden from the agent, which has to tell from the car's motion how early to
-brake. `rl/experiments.py` defines three experiments, each with five seeds:
-
-| Experiment | Trained on | Tested on |
-|---|---|---|
-| `e1_asphalt` | dry asphalt | all 14 surfaces |
-| `e2_mixture` | 9 surfaces | all 14: 3 held out inside the range of the training surfaces' friction and rolling resistance (interpolation), 2 outside it (extrapolation) |
-| `e2_all` | all 14 surfaces | all 14, the reference for E2 |
-
-Every agent is also tested on dry asphalt with one terrain feature between
-the start and the goal (a step, a slope, rough ground, a pothole, a gap),
-none of which it saw in training.
-
-```bash
-uv sync --extra rl                                  # gymnasium, stable-baselines3, torch (CPU)
-uv run surfaces-rl train --experiment e1_asphalt    # 5 runs; one takes ~10 min on 8 cores
-uv run surfaces-rl evaluate --experiment e1_asphalt # success, time to goal, overshoot per surface
+# RL training, evaluation, and watching a trained policy (requires --extra rl)
+uv run surfaces-rl train --experiment e1_asphalt     # 5 seeds (~10 min per seed on 8 cores)
+uv run surfaces-rl evaluate --experiment e1_asphalt  # PPO vs scripted baselines
 uv run mjpython -m surfaces_rl view --policy results/rl/e1_asphalt/seed0 --material ice
-uv run --group thesis --extra rl python scripts/rl_figures.py --out results/figures
 ```
 
-`evaluate` also runs two hand-written braking controllers on the same goals
-as baselines (`rl/scripted.py`). Runs, evaluations and figures go to
-`results/` (gitignored); each run's `run.json` records the settings,
-calibrated contact parameters, package versions and git commit.
+---
 
-## Reading the models as XML
+## RL evaluation summary
 
-Models are built in Python (`MjSpec`) from named, documented parameters —
-`CarParams`, `ContactMaterial`, the feature classes. To study what MuJoCo
-actually receives, the generated MJCF is committed in `models/` (car, flat
-ground, the full scene, and a course with the box-based features):
+`rl/experiments.py` defines three PPO experiments (5 seeds each) on
+`DriveToGoal`, where the car must stop at a goal 2–4 m ahead on a hidden
+surface:
 
-```bash
-uv run surfaces-rl export                                   # regenerate models/*.xml
-uv run mjpython -m mujoco.viewer --mjcf=models/scene.xml    # open one in MuJoCo's viewer
-```
+| Experiment | Trained on | Evaluated on |
+|---|---|---|
+| `e1_asphalt` | `asphalt_dry` only | all 14 flat surfaces + 5 terrain features on dry asphalt |
+| `e2_mixture` | 9 surfaces | all 14 flat surfaces (3 interpolation, 2 extrapolation held out) + 5 features |
+| `e2_all` | all 14 surfaces | all 14 flat surfaces + 5 features (reference upper bound for E2) |
 
-Each file starts with a comment listing the parameter values it came from.
-Never edit them by hand; a test fails if they fall out of sync with the code.
+Training runs, evaluation CSVs, and generated figures are written to `results/`
+(gitignored); each run's `run.json` records its hyperparameters, calibrated
+contact parameters, package versions, and git commit.
 
-## The cart from thesis Chapter 2
+---
 
-`examples/` holds the listings that introduce MuJoCo models in Chapter 2, word
-for word: a small cart as MJCF (`cart.xml`), a script that drives it
-(`drive_cart.py`) and its chassis and wheels built with `MjSpec`
-(`cart_spec.py`). Nothing else in the repository uses them.
+## Reproducing thesis figures and tables
 
-```bash
-cd examples
-uv run python drive_cart.py    # prints the speed after one second, about 2.6 m/s
-```
+All scripts write to `results/figures/` by default (override with `--out`):
 
-Unlike `models/`, these files are written by hand. A test checks what the chapter
-says about them, but not that they still match the thesis, so change both together.
+| Thesis chapter | Outputs | Command |
+|---|---|---|
+| Ch. 2 (Background) | `cart.pdf`, `car.pdf`, `contacts.pdf`, `pothole.pdf`, `agent_loop.pdf`, `ppo_clip.pdf` | `uv run --group thesis python scripts/background_figures.py` |
+| Ch. 2 (Contact cones & creep) | `cones.pdf`, `pull.pdf` | `uv run --group thesis python scripts/friction_figures.py` |
+| Ch. 2 (`condim` diagram) | `condim.pdf` *(requires Blender)* | `uv run --group thesis python scripts/condim_blender.py` |
+| Ch. 4 & 6 (Surfaces) | `materials_table.tex`, `calibration_quality.pdf`, `sinkage_vs_timeconst.pdf`, `drop_vs_dampratio.pdf`, `drive_speed.pdf`, `material_gallery.pdf` | `uv run --group thesis python scripts/surface_figures.py` |
+| Ch. 5 (Terrain features) | `features_table.tex`, `feature_gallery.pdf` | `uv run --group thesis python scripts/feature_figures.py` |
+| Ch. 7 (RL results) | `rl_learning.pdf`, `rl_trajectories.pdf`, `rl_surfaces.pdf`, `rl_features.pdf`, `rl_table.tex`, `rl_features_table.tex` | `uv run --group thesis --extra rl python scripts/rl_figures.py` |
 
-## Layout
+On headless Linux, prefix scripts that render MuJoCo scenes offscreen
+(`background_figures.py`, `surface_figures.py`, `feature_figures.py`) with
+`MUJOCO_GL=osmesa` (or `egl`).
 
-```
+---
+
+## Exported MJCF models and Chapter 2 listings
+
+- **`models/`** holds plain MJCF exported from the Python `MjSpec` builders
+  (`car.xml`, `flat.xml`, `scene.xml`, `course.xml`) so you can inspect exactly
+  what MuJoCo receives or open a scene directly with
+  `uv run mjpython -m mujoco.viewer --mjcf=models/scene.xml`. Never edit them
+  by hand; run `uv run surfaces-rl export` after modifying a builder (checked
+  by `tests/test_export.py`).
+- **`examples/`** contains the standalone Chapter 2 listings word-for-word:
+  `cart.xml`, `drive_cart.py`, `cart_spec.py`, and `cart_contacts.py`. Run from
+  inside `examples/`, e.g. `cd examples && uv run python drive_cart.py`.
+
+---
+
+## Repository layout
+
+```text
 src/surfaces_rl/
-  srf/               # surface library: contact parameters, materials, flat ground, features
-  vehicles/          # embodiments that drive on the surfaces (an RC-scale car)
-  rl/                # RL evaluation: environment, PPO training, evaluation
-  scene.py           # combines one surface and one vehicle into a world
-  calibration.py     # literature targets -> MuJoCo parameters; virtual experiments
-  traversability.py  # which features the car can drive over, measured
-  export.py          # writes the builders out as MJCF into models/
-  cli.py             # surfaces-rl check | view | materials | features | export | train | evaluate
-models/      # generated MJCF, for reading (see above)
-examples/    # the small cart from thesis Chapter 2, one file per listing
-scripts/     # thesis figures and tables (surfaces, RL results)
-tests/       # pytest suite (a few seconds)
-data/        # scratch MJCF artifacts (gitignored)
-results/     # figures, training and evaluation artifacts (gitignored)
+  srf/               # surface library: contacts, 14 materials, Bekker model, flat ground,
+                     #   6 terrain features, procedural noise & textures
+  vehicles/          # RC-scale car model (rear drive, open differential, steering servo)
+  rl/                # Gymnasium DriveToGoal env, scripted baselines, experiments, PPO train/eval
+  scene.py           # shared solver options (2 ms, elliptic cones, impratio), scene assembly
+  calibration.py     # literature targets -> MuJoCo parameters & virtual verification tests
+  traversability.py  # automated driving sweeps to find largest passable terrain features
+  export.py          # exports Python MjSpec builders to readable MJCF in models/
+  viewer.py          # interactive MuJoCo viewer (manual keyboard driving & trained policies)
+  cli.py             # `surfaces-rl` subcommand entry point
+  spec.py            # shared MjSpec factory (angles in radians)
+models/              # generated MJCF snapshots of the car, flat ground, scene, and course
+examples/            # standalone Chapter 2 cart listings (MJCF, drive, MjSpec, contacts)
+scripts/             # thesis figure and LaTeX table generators (shared style in figure_style.py)
+tests/               # pytest suite (109 core tests + 18 RL tests)
+results/             # generated training runs, evaluations, and figures (gitignored)
+data/                # scratch artifacts (gitignored)
+OVERVIEW.md          # architecture tour, MuJoCo design decisions, extension guide, glossary
+sources.md           # thesis literature and MuJoCo 3.3.7 documentation references
 ```
 
-## Development
+---
+
+## Development checks
 
 ```bash
-uv run pytest        # run the test suite (the RL tests need: uv sync --extra rl)
+uv run pytest        # test suite (add `--extra rl` to include RL tests)
 uv run ruff check    # lint
-uv add <package>     # add a dep (pinned + re-locked automatically)
 ```
-
-## Sources
-
-See `sources.md` for the thesis literature list (assignment + MuJoCo docs).

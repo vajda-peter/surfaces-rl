@@ -142,6 +142,7 @@ def test_softness_depends_on_the_ground_geometry():
     box track. Calibrating on the track itself fixes that."""
     sand = MATERIALS["dry_sand"]
     target = sand.targets(wheel_contact()).sinkage
+    assert target is not None
     assert measure_sinkage(calibrate(sand), ground=course) > 1.8 * target
     on_track = calibrate(sand, ground=course)
     assert measure_sinkage(on_track, ground=course) == pytest.approx(target, rel=0.03)

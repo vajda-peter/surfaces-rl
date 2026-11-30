@@ -41,7 +41,7 @@ import numpy as np
 
 from surfaces_rl.spec import new_spec
 from surfaces_rl.srf.contact import ContactMaterial
-from surfaces_rl.srf.noise import fbm
+from surfaces_rl.srf.noise import fbm, smoothstep
 from surfaces_rl.srf.textures import Appearance, add_look
 
 THICKNESS = 0.1  # m; track pieces and height-field bases reach this far down
@@ -159,8 +159,9 @@ class Rough(Feature):
         cells = max(1, round(size * self.cell / self.wavelength))
         noise = fbm(np.random.default_rng(self.seed), size, cells=cells)
         x = np.linspace(0.0, self.run, ncol)
-        fade = np.clip(np.minimum(x, self.run - x) / self.wavelength, 0.0, 1.0)
-        fade = fade * fade * (3 - 2 * fade)  # smoothstep
+        fade = smoothstep(
+            np.clip(np.minimum(x, self.run - x) / self.wavelength, 0.0, 1.0)
+        )
         heights = self.height * (noise[:nrow, :ncol] - 0.5) * fade[None, :]
         track.hfield(name, x0, self.run, heights, self)
 

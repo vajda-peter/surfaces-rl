@@ -1,244 +1,216 @@
-# A guided tour of surfaces-rl
+# Architecture and Design Tour (`surfaces-rl`)
 
-A real surface (dry asphalt, ice, dry sand, ...) is described by what the
-literature measures: a friction coefficient, a rolling resistance
-coefficient and, for soils, Bekker parameters that predict how deep a wheel
-sinks. The code turns those numbers into MuJoCo contact parameters for a
-given vehicle, checks with virtual experiments that the simulated vehicle
-really feels that surface, and puts the result on flat ground or on a
-course of terrain features (steps, slopes, gaps, rough ground, potholes).
-Finally, an RL agent learns to drive the car to a goal and stop there on
-surfaces it is not told about (`rl/`), which tests the library in use.
+This guide explains how the codebase is structured, why key MuJoCo modelling
+choices were made, how to extend the library, and what its known limitations
+are. For installation, CLI commands, and figure reproduction, see
+[README.md](README.md).
 
-The three assignment points map onto the code like this:
+---
 
-| Assignment point | Code |
+## Mapping to the thesis assignment
+
+| Assignment objective | Modules |
 |---|---|
-| 1. How surfaces are modelled in MuJoCo, related to real materials; which terrain features a vehicle traverses | `srf/contact.py`, `srf/materials.py`, `srf/terramechanics.py`, `calibration.py`; `srf/features.py`, `traversability.py` |
-| 2. A small library of surfaces and terrain features | the `srf` package: `MATERIALS`, `flat`, `course` and the feature classes |
-| 3. Evaluation in a simple RL setup with a wheeled agent | `vehicles/car.py` (the agent's body); `rl/`: the task (`env.py`), experiments, PPO training and evaluation |
+| 1. Surface representation in MuJoCo, link to real materials, and terrain traversability | `srf/contact.py`, `srf/materials.py`, `srf/terramechanics.py`, `calibration.py`; `srf/features.py`, `traversability.py` |
+| 2. Library of representative surfaces and terrain features | `srf` package: `MATERIALS`, `flat`, `course`, feature classes, procedural textures |
+| 3. Evaluation in a simple RL setup with a wheeled agent | `vehicles/car.py`; `rl/` (`env.py`, `scripted.py`, `experiments.py`, `train.py`, `evaluate.py`) |
 
-## Five minutes to a first look
+---
 
-```bash
-uv sync && uv run pytest                    # ~7 s, everything should pass
-uv run surfaces-rl materials                # every material: literature target vs simulation
-uv run surfaces-rl check --course --material gravel
-uv run mjpython -m surfaces_rl view --course --material dry_sand   # drive it yourself
-```
+## Data flow and decoupling
 
-Then open `models/scene.xml`: the whole flat-ground scene as MuJoCo receives
-it, with a comment on top listing every parameter it was built from.
-`models/course.xml` does the same for a terrain course.
-
-## The big picture
-
-```
+```text
  literature values            physical targets            MuJoCo parameters
  ─────────────────            ────────────────            ─────────────────
  Material                     Targets                     ContactMaterial
    mu_peak, crr  ──────┐        friction          ──►       friction (sliding, torsional, rolling)
    or BekkerSoil ──────┴─►      rolling_resistance          solref, solimp, condim
  (srf/materials.py,             sinkage                     (srf/contact.py)
-  srf/terramechanics.py)      for one WheelContact              │
-                                                                │ applied with surface priority by
-           calibration.py:                                      ▼
+  srf/terramechanics.py)      for one WheelContact               │
+                                                                 │ applied with surface priority by
+           calibration.py:                                       ▼
            friction, C_rr: analytic (contact_material)       flat(...)  or  course(..., features)
            softness: bisection on measured sinkage           (srf/flat.py, srf/features.py)
-           verify: sinkage, coast-down, pull test                │
-                                                                 ▼
+           verify: sinkage, coast-down, pull test                 │
+                                                                  ▼
                                    scene.build_scene(surface, vehicle) ◄── vehicles.build_car(...)
-                                                                 │
-                                                                 ▼
-                          MjModel ──► cli.py (check, view, materials, features, export)
+                                                                  │
+                                                                  ▼
+                          MjModel ──► cli.py / viewer.py (check, view, materials, features, export)
                                   ──► traversability.py (what the car can drive over)
                                   ──► rl/ (PPO learns to stop at a goal on any surface)
 ```
 
-Two rules keep this tidy:
+Two architectural rules keep the library modular:
 
 - **Surfaces and vehicles never import each other.** A surface builder
-  (`flat`, `course`) knows nothing about cars, and the car knows nothing
-  about ground. Only the modules that assemble worlds know both:
-  `scene.py`, `calibration.py`, `traversability.py`, and the `cli.py` and
-  `export.py` front ends. That is what lets the surface library move into
-  a different project (e.g. `universalcontroller`) with a different robot.
-- **Every builder returns a fresh `mujoco.MjSpec`.** Specs are combined
-  with `spec.attach`, which prefixes names: geoms of the ground become
-  `surface/...`, the car's become `car/...`.
+  (`flat`, `course`) knows nothing about cars, and `vehicles/car.py` knows
+  nothing about ground. Only world-assembly and evaluation modules (`scene.py`,
+  `calibration.py`, `traversability.py`, `cli.py`, `viewer.py`, `export.py`,
+  `rl/`) import both sides, so the `srf` package can be reused with any other
+  robot embodiment.
+- **Every builder returns a fresh `mujoco.MjSpec`.** `scene.build_scene`
+  attaches copies with prefixes (`surface/...`, `car/...`), avoiding name
+  clashes and keeping caller specs reusable.
+
+---
 
 ## Module map
 
-| File | Holds | Key names |
-|---|---|---|
-| `spec.py` | the one convention every builder shares: angles in radians | `new_spec` |
-| `srf/contact.py` | how a surface feels to whatever touches it | `ContactMaterial`, `SURFACE_PRIORITY` |
-| `srf/materials.py` | 14 real materials and the mapping onto MuJoCo | `MATERIALS`, `TOO_SOFT`, `Material`, `Targets`, `WheelContact`, `contact_material` |
-| `srf/terramechanics.py` | Bekker's model: sinkage, compaction resistance, traction of a rigid wheel | `BekkerSoil`, `DRY_SAND`, ... |
-| `srf/flat.py` | an infinite plane | `flat` |
-| `srf/features.py` | terrain features and the straight courses that carry them | `course`, `Step`, `Slope`, `Gap`, `Rough`, `Pothole`, `Patch` |
-| `srf/noise.py`, `srf/textures.py` | procedural textures (visual only) | `fbm`, `cellular`, `APPEARANCES`, `add_look` |
-| `vehicles/car.py` | a 1:10 RC car: rear drive, open differential, steering servo, sensors | `CarParams`, `build_car` |
-| `scene.py` | global options (2 ms step, elliptic cones, impratio) and assembly | `build_scene`, `TIMESTEP`, `IMPRATIO` |
-| `calibration.py` | literature targets → MuJoCo, plus the virtual experiments | `calibrate`, `verify`, `measure_sinkage`, `coast_down`, `pull_test`, `drop_test` |
-| `traversability.py` | drive over features, find the largest one the car passes | `drive_course`, `limit`, `limits`, `SWEEPS` |
-| `export.py` | write builders out as MJCF into `models/` | `render_models`, `EXAMPLE_COURSE` |
-| `cli.py` | the `surfaces-rl` command | `check`, `view`, `materials`, `features`, `export`, `train`, `evaluate` |
-| `rl/env.py` | the RL task: stop the car at a goal on a hidden surface | `DriveToGoal`, `Task`, `observation_labels` |
-| `rl/scripted.py` | a hand-written braking controller, the baseline | `BrakingController` |
-| `rl/experiments.py` | which surfaces each experiment trains and tests on | `EXPERIMENTS`, `MIXTURE`, `INTERPOLATION`, `EXTRAPOLATION` |
-| `rl/train.py` | PPO training of one run, with its learning curve and settings | `train`, `PPOSettings`, `load` |
-| `rl/evaluate.py` | evaluation on fixed goals; confidence intervals over runs | `evaluate`, `summarize`, `bootstrap`, `BASELINES` |
-| `scripts/background_figures.py` | the Chapter 2 cart as MuJoCo shows it | — |
-| `scripts/surface_figures.py` | thesis figures and `materials_table.tex` | — |
-| `scripts/feature_figures.py` | terrain-feature gallery and `features_table.tex` (traversability) | — |
-| `scripts/rl_figures.py` | RL figures and `rl_table.tex` | — |
-| `examples/` | the small cart from thesis Chapter 2, one file per listing | `cart.xml`, `drive_cart.py`, `cart_spec.py` |
-
-A good reading order: `srf/contact.py` → `srf/materials.py` →
+A good reading order through the codebase is:
+`srf/contact.py` → `srf/materials.py` → `srf/terramechanics.py` →
 `calibration.py` → `vehicles/car.py` → `scene.py` → `srf/features.py` →
-`traversability.py`. Every module starts with a docstring that explains its
-part in prose.
+`traversability.py` → `rl/env.py`. Every module starts with a prose docstring
+explaining its role.
+
+### Core library (`src/surfaces_rl/`)
+
+| File | Responsibility | Key symbols |
+|---|---|---|
+| `spec.py` | Shared `MjSpec` factory enforcing angles in radians | `new_spec` |
+| `srf/contact.py` | Surface contact parameters, priority rule, and `Ground` alias | `ContactMaterial`, `SURFACE_PRIORITY`, `Ground` |
+| `srf/materials.py` | 14 literature materials and analytic mapping to MuJoCo friction | `MATERIALS`, `TOO_SOFT`, `Material`, `Targets`, `WheelContact`, `contact_material` |
+| `srf/terramechanics.py` | Bekker rigid-wheel model (sinkage, compaction resistance, thrust) | `BekkerSoil`, `DRY_SAND`, `LETE_SAND`, ... |
+| `srf/flat.py` | Infinite collision plane builder | `flat` |
+| `srf/features.py` | Terrain feature dataclasses and straight course builder | `course`, `Feature`, `Step`, `Slope`, `Gap`, `Rough`, `Pothole`, `Patch` |
+| `srf/noise.py`, `srf/textures.py` | Tileable procedural noise and visual-only material textures | `smoothstep`, `fbm`, `cellular`, `APPEARANCES`, `add_look` |
+| `vehicles/car.py` | 1:10 RC car: rear drive, open differential, steering servo, sensors | `CarParams`, `WHEELS`, `build_car` |
+| `scene.py` | Global solver options, quaternion helpers, and scene assembly | `build_scene`, `apply_simulation_options`, `quat_yaw`, `quat_upright`, `TIMESTEP`, `IMPRATIO` |
+| `calibration.py` | Literature targets → MuJoCo parameters and virtual verification tests | `calibrate`, `verify`, `measure_sinkage`, `coast_down`, `pull_test`, `drop_test` |
+| `traversability.py` | Drive over features and bisect for the largest passable size | `drive_course`, `limit`, `limits`, `SWEEPS` |
+| `export.py` | Export `MjSpec` builders to readable MJCF in `models/` | `render_models`, `export_models`, `EXAMPLE_COURSE` |
+| `viewer.py` | Interactive MuJoCo passive viewer (manual driving & trained RL policies) | `view`, `view_policy` |
+| `cli.py` | `surfaces-rl` subcommand CLI and formatted reports | `main`, `CheckReport`, `run_check` |
+
+### RL evaluation (`src/surfaces_rl/rl/`)
+
+| File | Responsibility | Key symbols |
+|---|---|---|
+| `rl/env.py` | Hidden-surface Gymnasium task (drive to goal and stop) | `DriveToGoal`, `Task`, `observation_labels` |
+| `rl/scripted.py` | Hand-written braking controller used as early/late baselines | `BrakingController` |
+| `rl/experiments.py` | Experiment definitions (`e1_asphalt`, `e2_mixture`, `e2_all`) and feature suite | `EXPERIMENTS`, `MIXTURE`, `INTERPOLATION`, `EXTRAPOLATION`, `FEATURES` |
+| `rl/train.py` | Multi-env PPO training (Stable-Baselines3) with run provenance (`run.json`) | `train`, `PPOSettings`, `load` |
+| `rl/evaluate.py` | Fixed-goal evaluation, CSV I/O, and 95 % bootstrap confidence intervals | `evaluate`, `summarize`, `summarize_group`, `bootstrap`, `BASELINES` |
+
+### Scripts and examples
+
+| File | Responsibility |
+|---|---|
+| `scripts/figure_style.py` | Shared matplotlib palette, font sizes, and thesis text width |
+| `scripts/background_figures.py` | Chapter 2 figures: `cart.pdf`, `car.pdf`, `contacts.pdf`, `pothole.pdf`, `agent_loop.pdf`, `ppo_clip.pdf` |
+| `scripts/friction_figures.py` | Chapter 2 contact figures: `cones.pdf`, `pull.pdf` |
+| `scripts/condim_blender.py` | Chapter 2 `condim.pdf` rendered in Blender and composed in matplotlib |
+| `scripts/surface_figures.py` | Chapter 4 & 6 figures (`sinkage_vs_timeconst`, `drop_vs_dampratio`, `calibration_quality`, `drive_speed`, `material_gallery`) and `materials_table.tex` |
+| `scripts/feature_figures.py` | Chapter 5 `feature_gallery.pdf` and `features_table.tex` |
+| `scripts/rl_figures.py` | Chapter 7 RL figures and `rl_table.tex` / `rl_features_table.tex` |
+| `examples/` | Standalone Chapter 2 listings: `cart.xml`, `drive_cart.py`, `cart_spec.py`, `cart_contacts.py` |
+
+---
 
 ## Design decisions, and why
 
-Each of these is a place where the obvious approach is wrong in MuJoCo. The
-tests in brackets keep the decision honest.
+Each decision addresses a place where the naive MuJoCo setup behaves
+unexpectedly. The tests in brackets lock the behaviour down.
 
-**The surface owns the contact.** When two geoms touch, MuJoCo combines
-their friction by taking the element-wise *maximum*, so a wheel with the
-default friction 1.0 would grip "ice" with friction 0.05 as if it were
-asphalt. Every surface geom therefore gets `priority = 1`; the higher
-priority geom's parameters are used as-is. Other engines combine
-differently (Bullet multiplies, PhysX averages, Drake takes the harmonic
-mean, Chrono the minimum), so a friction value is only meaningful together
-with this rule. [`test_scene.py::test_surface_owns_contact_friction`]
+- **The surface owns the contact.** When two geoms with equal priority touch,
+  MuJoCo takes the element-wise *maximum* of their friction coefficients, so a
+  wheel with default friction `1.0` would grip "ice" (`0.05`) as if it were
+  asphalt. Every surface geom therefore receives `priority = 1`
+  (`SURFACE_PRIORITY`), so its parameters are used verbatim while vehicles stay
+  surface-agnostic. [`test_scene.py::test_surface_owns_contact_friction`]
+- **Literature values are the source of truth; MuJoCo parameters are derived.**
+  `Material` stores measured quantities (`mu_peak`, `crr`, or a `BekkerSoil`);
+  `Material.targets(wheel)` converts them into physical targets for one wheel;
+  `contact_material` and `calibrate` derive the `ContactMaterial`. No MuJoCo
+  parameters are hand-tuned.
+- **Softness is calibrated per vehicle...** MuJoCo defines `solref` in
+  acceleration space: the same `solref` makes a 0.1 kg box and a 10 kg box sink
+  equally deep, whereas real soil lets a heavier wheel sink deeper. `calibrate`
+  bisects `log(timeconst)` until *this* vehicle matches Bekker's static
+  sinkage. [`test_materials.py::test_mujoco_softness_is_mass_independent`]
+- **...and per ground geometry.** MuJoCo softens each contact point
+  independently, and the contact count depends on geometry: a cylindrical wheel
+  gets 2 contacts on a plane, 1 on a box, and 4+ on a height field. Dry sand
+  calibrated on a plane sinks ~20 mm on a box track instead of 10 mm. Use
+  `calibrate(material, ground=course)` for soils on box courses; rigid
+  materials are virtually unaffected (< 0.3 mm).
+  [`test_features.py::test_softness_depends_on_the_ground_geometry`]
+- **Rolling resistance via MuJoCo's rolling friction + cone correction.** With
+  `condim = 6`, rolling friction `friction[2]` is a lever-arm length producing
+  torque `friction[2] * N`. Matching force `C_rr * N` at wheel radius `r` gives
+  `friction[2] = C_rr * r`, divided by `sqrt(1 - (C_rr / mu)**2)` because
+  elliptic cones couple sliding and rolling friction into a single ellipsoid.
+  With the correction, every material coasts within 1.5 % of target (wet clay:
+  4.4 %). [`test_materials.py::test_calibrated_material_hits_targets`]
+- **Elliptic cones and `impratio = 10`.** Soft contacts also soften friction,
+  causing sideways creep below `mu * N` on soils (a 1 kg cube on dry sand
+  starts sliding at 0.47 instead of 0.70 with `impratio = 1`). Raising
+  `impratio` to 10 restores Coulomb slip onset without changing sinkage; it
+  requires elliptic cones, which also approximate tyre friction isotropically.
+- **Courses use boxes and height fields, never an infinite plane.** A plane
+  would fill gaps and potholes. Boxes keep crisp vertical edges for steps and
+  ramps; height fields collide as unions of triangular prisms so concave shapes
+  (potholes, rough ground) work, whereas meshes collide as convex hulls. A
+  catch floor 0.5 m below stops falling vehicles.
+  [`test_features.py::test_surface_heights`]
+- **Virtual experiments designed against artefacts.** The pull test uses a thin
+  plate (a cube tips on soft loam before sliding) and subtracts detection
+  latency; the coast-down launches at 1 m/s in pure rolling (faster launches
+  lift the car on soft soil).
+- **Small `MjSpec` safeguards.** `new_spec` sets `compiler.degree = False`
+  (fresh `MjSpec` defaults to degrees and would shrink a 0.5 rad steering limit
+  to 0.5°). `build_scene` attaches copies because MuJoCo 3.3.7 crashes when
+  attaching the same child spec twice. Procedural textures use seeded noise so
+  nothing is downloaded.
+- **The RL task makes the surface matter.** Full throttle reaches a goal on any
+  surface, so `DriveToGoal` requires *stopping* within 15 cm of the goal. From
+  1.3 m/s the car brakes in 0.24 m on dry asphalt vs ~1.3 m on ice, while dry
+  sand stops it in 3 cm. The scripted `BrakingController` illustrates this
+  trade-off directly. [`test_rl_env.py::test_the_surface_changes_where_to_brake`]
+- **Hidden context, in-place surface swapping.** The observation exposes only
+  goal position (car frame) and proprioceptive sensors—never surface parameters
+  (a contextual MDP with hidden context). `DriveToGoal` compiles each ground
+  once and writes the episode's `ContactMaterial` directly into the compiled
+  ground geoms, matching fresh compilation to `1e-12` at zero cost.
+  [`test_rl_env.py::test_the_observation_hides_the_surface`,
+  `test_rl_env.py::test_swapping_the_surface_equals_compiling_it`]
+- **Fixed evaluation goals and run-level statistics.** `rl/evaluate.py` draws
+  evaluation goals once from `EVAL_SEED` so policy differences are not sampling
+  noise, and computes 95 % percentile bootstrap CIs over the 5 independent
+  training seeds (Henderson et al. 2018; Agarwal et al. 2021).
 
-**Literature values are the source of truth, MuJoCo parameters are
-derived.** A `Material` stores what was measured (`mu_peak`, `crr`, or a
-`BekkerSoil`); `Material.targets(wheel)` turns that into physical targets
-for one wheel; `contact_material` and `calibrate` turn targets into a
-`ContactMaterial`. Nothing in the library is a hand-tuned MuJoCo number.
-
-**Softness is calibrated per vehicle.** MuJoCo defines softness (`solref`)
-in acceleration space: the same `solref` makes a 0.1 kg box and a 10 kg box
-sink equally deep, while a real soil lets a heavier wheel sink deeper. So
-`calibrate` finds the time constant by bisection until *this* car sinks as
-deep as Bekker predicts for *its* wheel load.
-[`test_materials.py::test_mujoco_softness_is_mass_independent`]
-
-**...and per ground geometry.** MuJoCo softens each contact on its own,
-and the number of contacts depends on the collision pair: a wheel gets 2
-contacts on a plane, 1 on a box, 4 or more on a height field. Dry sand
-calibrated on the plane sinks 20 mm on box track instead of 10. Hence
-`calibrate(material, ground=course)` for soils on courses. Rigid materials
-are barely affected (< 0.3 mm). [`test_features.py::test_softness_depends_on_the_ground_geometry`]
-
-**Rolling resistance is MuJoCo's rolling friction.** With `condim = 6`, a
-contact resists rolling with a torque of `friction[2] * N`, and
-`friction[2]` is a length. A force `C_rr * N` at a wheel of radius `r` is a
-torque `C_rr * N * r`, so `friction[2] = C_rr * r`, divided by
-`sqrt(1 - (C_rr / mu)**2)`: with elliptic cones the sliding and rolling
-components share one cone, and a freely rolling wheel already uses
-`(C_rr / mu)**2` of it for its tangential force. With the correction every
-material coasts within 1.5 % of its target (wet clay: 4.4 %).
-[`test_materials.py::test_calibrated_material_hits_targets`]
-
-**Elliptic cones and `impratio = 10`.** MuJoCo softens friction with the
-same `solref` as the normal direction, so on soft ground a body creeps
-sideways below `mu * N` (a 10 cm cube on dry sand slid at 0.47 instead of 0.70).
-A higher impratio stiffens friction again; it requires elliptic cones,
-which also approximate tyre friction better than the pyramidal default.
-
-**Features use boxes and height fields, never an infinite plane.** A plane
-would fill gaps and potholes. Boxes model flat faces exactly, so a step has
-a true vertical edge. Height fields model rough ground and potholes: MuJoCo
-collides them as a union of triangular prisms, so they can be concave,
-whereas a mesh collides as its convex hull and would fill the hole. A
-floor plane 0.5 m below the track catches anything that falls.
-[`test_features.py::test_surface_heights`]
-
-**Measured, not assumed.** Calibration verifies every material with
-virtual experiments, and `traversability.limit` finds the largest feature
-the car passes by driving over it. The experiments are designed against
-known artefacts: the pull test uses a thin plate (a cube tips on soft
-ground) and subtracts its detection latency; the coast-down starts at
-1 m/s in pure rolling (faster launches lift the car on soft soil).
-
-**Small conveniences that prevent big bugs.** `new_spec` sets radians,
-because a fresh `MjSpec` reads angles in degrees and silently turns a
-0.5 rad steering range into 0.5°. `build_scene` copies specs before
-attaching them, because MuJoCo 3.3.7 crashes when one child spec is
-attached twice. Textures come from seeded noise, so nothing is downloaded
-and every machine renders the same scene.
-
-**The RL task makes the surface matter.** Driving to a goal at full
-throttle works on every surface, so it would show nothing about them. The
-agent has to *stop* at the goal (`rl/env.py`), and where to start braking
-depends on the ground: from 1.3 m/s the car stops in 0.24 m on dry
-asphalt and about 1.3 m on ice, and dry sand slows it down by itself. The
-hand-written `BrakingController` shows the trade-off: assuming asphalt it
-overshoots on ice, assuming ice it is slow on asphalt.
-[`test_rl_env.py::test_the_surface_changes_where_to_brake`]
-
-**The agent is not told the surface.** The observation is the goal's
-position in the car's frame and what the car's sensors measure (speed,
-yaw rate, wheel speeds, steering angle, last action, last acceleration).
-This makes the problem a contextual MDP whose context is hidden: the
-agent must infer the ground from how the car responds, and a held-out
-surface is new to it. [`test_rl_env.py::test_the_observation_hides_the_surface`]
-
-**One compiled scene, surfaces swapped in place.** `DriveToGoal` compiles
-the scene once and writes the drawn surface's `friction`, `solref`,
-`solimp` and `condim` into the compiled ground geoms each episode. That
-is the same simulation as compiling with the material, and costs nothing.
-Given several grounds (flat, courses with features), it compiles each
-once and draws one per episode too.
-[`test_rl_env.py::test_swapping_the_surface_equals_compiling_it`]
-
-**Terrain features are tested, not trained.** Every agent is tested on
-each feature of `rl/experiments.py::FEATURES` on dry asphalt, sized so
-that a car creeping up to it gets stuck. Agents trained on flat ground
-take them at speed and pass, so no experiment trains on them;
-`Experiment.train_grounds` would add them.
-
-**Every policy drives the same goals, and runs are the unit of
-statistics.** `rl/evaluate.py` draws the evaluation goals once from a
-fixed seed. Differences between surfaces and between policies are then
-not differences in luck. Results are means over five training runs with
-95 % bootstrap confidence intervals, because RL results vary between
-seeds (Henderson et al. 2018; Agarwal et al. 2021).
+---
 
 ## Conventions
 
-- SI units throughout; angles in radians.
-- World frame: +x forward (along every course), +y left, +z up. The car
-  spawns at the origin with its wheels touching z = 0.
-- Timestep 2 ms, integrator `implicitfast`, elliptic cones, impratio 10
-  (`scene.py`). Calibration results are only valid with these settings.
-- Courses: track from x = -1 m, first feature at x = 1 m, 1 m of flat track
-  between features, 2 m of run-out. Sites `feature0`, `feature1`, ... and
-  `finish` mark the layout (prefixed `surface/` once in a scene).
-- Car controls: `car/throttle` in [-1, 1] (torque on the rear axle), `car/steer`
-  in radians (position servo). Sensors: `pos`, `quat`, `vel`, `gyro`, and
-  each wheel's spin speed.
+- **Units and frames:** SI units throughout, angles in radians. World frame is
+  `+x` forward (along every course), `+y` left, `+z` up. The car spawns at the
+  origin with its wheels touching `z = 0`.
+- **Solver settings (`scene.py`):** 2 ms timestep, `implicitfast` integrator,
+  elliptic friction cones, `impratio = 10`. Calibration results assume these
+  settings.
+- **Course layout (`srf/features.py`):** flat track from `x = -1 m`, first
+  feature at `x = 1 m`, `1 m` flat spacing between features, `2 m` run-out.
+  Sites `feature0`, `feature1`, ... and `finish` mark the layout (prefixed
+  `surface/` inside a scene).
+- **Car interface (`vehicles/car.py`):** controls `car/throttle` in `[-1, 1]`
+  (rear-axle torque) and `car/steer` in `[-0.5, 0.5]` rad (position servo);
+  sensors `pos`, `quat`, `vel`, `gyro`, and per-wheel angular speed
+  `<wheel>_speed`.
 
-## How to ...
+---
 
-**Add a material.** Add a `Material` to `MATERIALS` in `srf/materials.py`:
-either `mu_peak`, `mu_sliding` and `crr` from a table, or a `BekkerSoil`.
-Give it a texture recipe in `srf/textures.py` (a test insists every
-material has one). `uv run surfaces-rl materials` shows whether the
-calibration hits its targets.
+## How to extend the library
 
-**Add a terrain feature.** Subclass `Feature` in `srf/features.py` as a
-frozen dataclass with a `length` property and a `build(track, name, x0)`
-method that adds geoms with `track.box`, `track.ramp` or `track.hfield`.
-Keep its ends at ground level so it joins the flat track. Add a geometry
-check to `test_surface_heights` and a pass/fail case to
-`test_what_the_car_can_drive_over`.
-
-**Put a calibrated material on a course.**
+- **Add a surface material:** Add a `Material` entry to `MATERIALS` in
+  `srf/materials.py` (either `mu_peak`/`mu_sliding`/`crr` or a `BekkerSoil`)
+  and a matching recipe/appearance in `srf/textures.py` (enforced by
+  `test_textures.py`). Run `uv run surfaces-rl materials` to check calibration.
+- **Add a terrain feature:** Subclass `Feature` in `srf/features.py` as a
+  frozen dataclass implementing `length` and `build(track, name, x0)` using
+  `track.box`, `track.ramp`, or `track.hfield`, keeping both ends flush with
+  `z = 0`. Add checks to `tests/test_features.py`.
+- **Put a calibrated soil on a course:**
 
 ```python
 from surfaces_rl.calibration import calibrate
@@ -246,132 +218,95 @@ from surfaces_rl.scene import build_scene
 from surfaces_rl.srf import MATERIALS, Gap, Slope, Step, course
 from surfaces_rl.vehicles import build_car
 
-sand = calibrate(MATERIALS["dry_sand"], ground=course)  # soft: calibrate on boxes
-model = build_scene(course(sand, [Step(0.02), Slope(0.2, 0.1), Gap(0.05)]), build_car()).compile()
+sand = calibrate(MATERIALS["dry_sand"], ground=course)  # calibrate on boxes
+model = build_scene(
+    course(sand, [Step(0.02), Slope(0.2, 0.1), Gap(0.05)]),
+    build_car(),
+).compile()
 ```
 
-**Measure what the car can drive over.**
-`traversability.limit(lambda h: Step(h), 0.002, 0.05, contact)` returns the
-highest step the car climbs on `contact`; `uv run surfaces-rl features`
-prints the whole table for several materials.
+- **Use another vehicle:** Build an `MjSpec` whose wheels touch `z = 0` at the
+  origin and keep default geom priority (`0`). `calibration.py` and
+  `traversability.py` currently read the RC car's named actuators, sensors, and
+  `WHEELS`; generalise those lookups to calibrate another embodiment.
+- **Add an RL experiment:** Add an `Experiment` entry to `EXPERIMENTS` in
+  `rl/experiments.py` specifying training surfaces, optional held-out groups,
+  `train_grounds`, `steps`, `seeds`, and `Task`.
+- **After changing any model builder:** Run `uv run surfaces-rl export` so
+  `models/*.xml` stays in sync (`tests/test_export.py` enforces this).
 
-**Use another vehicle.** Write a builder that returns a spec with its wheels
-touching z = 0 and default contact priority (0). `calibration.py` and
-`traversability.py` currently assume the car's actuator, sensor and wheel
-names; those are the places to generalise.
+---
 
-**Train and evaluate an agent.** `uv sync --extra rl`, then
-`uv run surfaces-rl train --experiment e2_mixture --seeds 0` trains one
-run into `results/rl/e2_mixture/seed0/` (`model.zip`, `progress.csv`,
-`run.json`), and `uv run surfaces-rl evaluate --experiment e2_mixture`
-evaluates all trained runs and prints a table per surface.
-`uv run mjpython -m surfaces_rl view --policy results/rl/e2_mixture/seed0 --material ice`
-lets the agent drive.
+## Test suite
 
-**Add an RL experiment.** Add an `Experiment` to `EXPERIMENTS` in
-`rl/experiments.py`: the surfaces it trains on, optionally named groups of
-held-out test surfaces, the number of steps and seeds. The `Task` (goal
-range, time limit, reward weights) is part of the experiment.
-
-**Change a builder.** Run `uv run surfaces-rl export` afterwards, so the
-XML in `models/` matches the code (a test checks it).
-
-## Tests
-
-`uv run pytest` takes about 7 seconds.
-
-| File | Guards |
+| Test file | What it verifies |
 |---|---|
-| `test_env.py` | pinned MuJoCo and NumPy versions, a working install |
-| `test_car.py` | controls, sensors, steering range in radians |
-| `test_scene.py` | the surface owns the contact; spawn pose; driving on asphalt vs ice |
-| `test_materials.py` | Bekker by hand; every material hits its targets; known limitations stay bounded |
-| `test_features.py` | feature geometry, contact ownership, what the car passes, softness vs geometry |
-| `test_noise.py`, `test_textures.py` | textures are seamless, deterministic and visual only |
-| `test_export.py` | `models/*.xml` match the builders and drive identically |
-| `test_examples.py` | the Chapter 2 cart reaches the quoted speed; its XML and code versions build the same parts |
-| `test_rl_env.py` | Gymnasium API; a swapped surface equals a compiled one; the observation hides the surface; the surface changes where to brake |
-| `test_rl_training.py` | the E2 split interpolates and extrapolates; every experiment is tested on all surfaces and features; a short PPO run saves and loads; evaluation statistics |
+| `test_env.py` | Pinned MuJoCo and NumPy versions and working install |
+| `test_car.py` | Controls, sensors, and steering range in radians |
+| `test_scene.py` | Surface contact priority, spawn pose, spec reuse, asphalt vs ice drive |
+| `test_materials.py` | Hand-checked Bekker formulas, calibration accuracy across all 14 materials, bounded rolling-hop artefact, rejection of `TOO_SOFT` soils |
+| `test_features.py` | Feature geometry via raycasts, contact ownership, pass/fail traversability, softness dependence on ground geometry |
+| `test_noise.py`, `test_textures.py` | Seamless periodic noise, deterministic visual-only textures and gloss |
+| `test_export.py` | Exported `models/*.xml` match the Python builders and drive identically |
+| `test_examples.py` | Chapter 2 cart listings match the quoted speed, contacts, and `MjSpec` equivalence |
+| `test_rl_env.py` | Gymnasium compliance, in-place surface swapping exactness, hidden surface, braking trade-off |
+| `test_rl_training.py` | E2 interpolation/extrapolation split, test conditions, PPO save/load, seed reproducibility, bootstrap statistics |
+
+---
 
 ## Known limitations
 
-Each of these is measured, and most belong in the thesis discussion.
+- **Single Coulomb friction coefficient:** MuJoCo has no slip-dependent
+  peak-to-sliding drop. Targets use `mu_peak`, so a spinning wheel retains
+  5–43 % more grip than in reality (`Material.mu_sliding` is recorded as
+  reference data).
+- **Rolling-friction micro-hopping:** MuJoCo's soft contact model couples slip
+  with small normal motion; a rolling wheel under `condim = 6` briefly loses
+  contact on ~11 % of steps on dry earth (~0.2 mm vertical motion), reported as
+  `CheckReport.airborne`.
+- **Traction-dependent rolling resistance:** The elliptic cone correction is
+  exact for a freely rolling wheel; under heavy traction, sliding force uses
+  more of the shared cone and effective rolling resistance drops slightly.
+- **Geometry-dependent softness:** Soils must be calibrated on the ground
+  geometry they are driven on (`flat` vs box `course`). Soils are not
+  separately calibrated on height fields, which also increase rolling
+  resistance slightly.
+- **Bekker model on small wheels:** Classical Bekker parameters were fitted to
+  full-size tyres (> 0.5 m diameter) and are used here for relative ordering
+  and magnitude on 10 cm wheels. Two fresh-snow soils sink beyond the car's
+  25 mm ground clearance and are excluded (`TOO_SOFT`).
+- **Soil traction definition:** Soil friction targets use Bekker's gross thrust
+  coefficient (`(A c + W tan phi) / W`) rather than net traction (gross thrust
+  minus compaction resistance), since compaction resistance is modelled
+  separately through rolling friction.
+- **Rigid chassis (no suspension):** The car can span a narrow single-wheel
+  pothole on three wheels; only potholes wider than its 24 cm track force it to
+  drop.
+- **Memoryless RL policy and single task:** The PPO policy is a feed-forward
+  MLP on the current observation (including last action and step acceleration),
+  not a recurrent or history-conditioned policy. Results demonstrate surface
+  sensitivity on one goal-stopping task rather than general locomotion.
 
-- **One friction coefficient.** Real tyre friction peaks at a few percent
-  of slip and drops when the wheel spins; MuJoCo has one Coulomb
-  coefficient. Targets use the peak, so a spinning wheel keeps 5-43 % more
-  grip than in reality (`Material.mu_sliding` is stored but unused).
-- **Rolling friction makes the car hop.** MuJoCo's contact model pairs
-  slip with motion along the contact normal, and a rolling wheel always
-  slips in the rolling direction. With `condim = 6` the car touches
-  nothing on about 11 % of the time steps on a dry earth road, with
-  ~0.2 mm of vertical motion; `CheckReport.airborne` reports it.
-- **Rolling resistance depends on the driving state.** The cone
-  correction holds for a freely rolling wheel. A wheel that also
-  transmits traction uses more of the shared cone, so its rolling
-  resistance drops.
-- **Softness depends on the collision geometry** (see above): calibrate
-  soft soils on the ground type they are driven on.
-- **Bekker on small wheels.** The model was fitted on large wheels; it is
-  used for the ordering and magnitude of soils, not exact values. Two
-  fresh-snow soils would sink the car beyond its ground clearance and are
-  kept out (`TOO_SOFT`).
-- **The car has no suspension.** It stands on three wheels over a pothole
-  under the fourth, so only potholes wider than its track make it drop.
-- **Open question: friction on soils.** It is currently Bekker's gross
-  thrust coefficient; net traction (thrust minus motion resistance) is the
-  alternative (PLAN C2).
-- **The agent has no memory.** Its policy is a feed-forward network of the
-  current observation, which includes the last action and the
-  acceleration over the last step, but nothing older. It can tell from
-  spinning wheels that the ground is slippery, but it cannot accumulate
-  evidence over an episode, as recurrent or history-based policies do
-  (RMA, LocoFormer).
-- **One task, one car.** The RL results hold for stopping the RC car at a
-  goal 2-4 m ahead; they show how much the surface matters for one
-  task, not for every task.
-
-## Where the thesis uses this
-
-- Surface characteristics and their relation to real materials:
-  `srf/materials.py`, `srf/terramechanics.py`, `calibration.py`, and the
-  figures and table from `scripts/surface_figures.py`.
-- How a MuJoCo model is written and built, using a small cart: `examples/`,
-  and the figure from `scripts/background_figures.py`.
-- Terrain features and what a wheeled vehicle traverses: `srf/features.py`,
-  `traversability.py`, `uv run surfaces-rl features`, and the figure and
-  table from `scripts/feature_figures.py`.
-- The library itself: the `srf` package and `models/*.xml`.
-- RL evaluation: `rl/`, `uv run surfaces-rl train|evaluate`, and the
-  figures and table from `scripts/rl_figures.py`.
+---
 
 ## Glossary
 
-- **condim**: number of contact dimensions: 3 = normal + sliding friction,
-  4 adds torsional friction, 6 adds rolling friction.
-- **solref** `(timeconst, dampratio)`: the contact behaves like a damped
-  spring that removes penetration within roughly `timeconst` seconds.
-  Larger = softer.
-- **solimp**: how strongly the contact pushes back as a function of
-  penetration depth (the "impedance" curve).
-- **priority**: when two geoms with different priorities touch, the
-  higher one's contact parameters are used unchanged.
-- **impratio**: how much stiffer friction is than the normal direction
-  (elliptic cones only).
-- **height field (hfield)**: a grid of heights; collides as triangular prisms.
-- **C_rr**: rolling resistance coefficient, resisting force / normal force.
-- **Bekker parameters** `n, k_c, k_phi`: pressure-sinkage of a soil;
-  `c, phi`: its cohesion and friction angle (shear strength).
-- **Sinkage**: how deep a wheel at rest sinks into the ground.
-- **Breakover angle**: the sharpest crest a vehicle passes before its
-  belly touches it; for this car about 19°.
-- **Episode**: one attempt at the task, from the start until the car has
-  stopped at the goal, failed, or run out of time (15 s).
-- **Policy**: the agent's controller, a neural network from observation to
-  action (throttle, steering).
-- **PPO**: proximal policy optimization, the RL algorithm used (here from
-  Stable-Baselines3).
-- **Seed / run**: one independent training run; its seed fixes the random
-  initial network and the episodes it sees.
-- **Interpolation / extrapolation**: testing on surfaces whose properties
-  lie inside / outside the range of the training surfaces.
+- **`condim`**: Contact dimensionality — `3` (normal + sliding), `4` (+
+  torsional), `6` (+ rolling friction).
+- **`solref` `(timeconst, dampratio)`**: Soft-contact spring-damper parameters.
+  Larger `timeconst` = softer contact; `dampratio = 1` = critically damped.
+- **`solimp`**: Penetration-dependent constraint impedance curve.
+- **`priority`**: Contact parameter winner; higher-priority geom's parameters
+  override the other geom's verbatim.
+- **`impratio`**: Friction-to-normal impedance ratio (elliptic cones only).
+- **Height field (`hfield`)**: Elevation grid colliding as triangular prisms
+  (supports concave terrain such as potholes).
+- **`C_rr`**: Rolling resistance coefficient (resisting force / normal load).
+- **Bekker parameters (`n`, `k_c`, `k_phi`, `c`, `phi`)**: Pressure–sinkage and
+  Mohr–Coulomb shear parameters of a deformable soil.
+- **Sinkage**: Static wheel penetration depth into soft ground.
+- **Breakover angle**: Sharpest crest a vehicle clears without grounding its
+  chassis (~19° for this RC car).
+- **Interpolation / extrapolation**: Evaluating an RL agent on held-out
+  surfaces whose properties lie inside / outside the range of training
+  surfaces.

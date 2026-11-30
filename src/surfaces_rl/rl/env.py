@@ -42,7 +42,7 @@ closer, so it does not have to stumble on the success bonus by chance.
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Self
 
@@ -50,24 +50,25 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 
-from surfaces_rl.scene import build_scene
-from surfaces_rl.srf import ContactMaterial, flat
-from surfaces_rl.vehicles import CarParams, build_car
-
-# Builds a ground surface from contact parameters, e.g. `flat` or a course.
-Ground = Callable[[ContactMaterial], mujoco.MjSpec]
+from surfaces_rl.scene import build_scene, quat_upright, quat_yaw
+from surfaces_rl.srf import ContactMaterial, Ground, flat
+from surfaces_rl.vehicles import WHEELS, CarParams, build_car
 
 SETTLE = 0.5  # s at rest on a new surface before the first episode on it
 LOST = 1.0  # m further from the goal than at the start ends the episode
 FELL = -0.1  # m; a chassis below this height has fallen off the track
 UPRIGHT = 0.5  # z of the chassis up-axis below which the car has tipped over
-WHEELS = ("rear_left", "rear_right", "front_left", "front_right")
 
 # Typical magnitudes that scale the observation to roughly [-1, 1].
 DISTANCE_SCALE = 4.0  # m, the furthest goals
 SPEED_SCALE = 1.5  # m/s, about the car's top speed
 YAW_RATE_SCALE = 4.0  # rad/s
 ACCELERATION_SCALE = 5.0  # m/s^2, about full throttle on asphalt
+
+# Indices into the observation vector (matching `observation_labels()`).
+OBS_GOAL_X = 0
+OBS_GOAL_Y = 1
+OBS_FORWARD_SPEED = 2
 
 
 @dataclass(frozen=True)
@@ -322,8 +323,7 @@ class DriveToGoal(gym.Env):
         return float(self.data.sensor("car/vel").data[0])
 
     def _yaw(self) -> float:
-        w, x, y, z = self.data.sensor("car/quat").data
-        return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+        return quat_yaw(self.data.sensor("car/quat").data)
 
     def _goal_distance(self) -> float:
         return float(np.linalg.norm(self.goal - self.data.sensor("car/pos").data[:2]))
@@ -334,8 +334,7 @@ class DriveToGoal(gym.Env):
         return float(self.data.sensor("car/pos").data[:2] @ direction)
 
     def _failure(self) -> str | None:
-        w, x, y, _ = self.data.sensor("car/quat").data
-        if 1 - 2 * (x * x + y * y) < UPRIGHT:
+        if quat_upright(self.data.sensor("car/quat").data) < UPRIGHT:
             return "tipped"
         if self.data.sensor("car/pos").data[2] < FELL:
             return "fell"
@@ -344,11 +343,13 @@ class DriveToGoal(gym.Env):
         return None
 
     def _observe(self) -> np.ndarray:
+        """Build the 15-element observation vector matching `observation_labels()`."""
         d = self.data
         position = d.sensor("car/pos").data
         yaw = self._yaw()
         cos, sin = math.cos(yaw), math.sin(yaw)
         dx, dy = self.goal - position[:2]
+        goal_local = np.array([cos * dx + sin * dy, -sin * dx + cos * dy])
         velocity = d.sensor("car/vel").data
         # World gravity direction (0, 0, -1) expressed in the car's frame.
         gravity = np.zeros(3)
@@ -361,14 +362,14 @@ class DriveToGoal(gym.Env):
         acceleration = (velocity[0] - self._previous_speed) / self.task.control_period
         obs = np.concatenate(
             [
-                np.array([cos * dx + sin * dy, -sin * dx + cos * dy]) / DISTANCE_SCALE,
-                velocity[:2] / SPEED_SCALE,
-                [d.sensor("car/gyro").data[2] / YAW_RATE_SCALE],
-                wheel_speeds / SPEED_SCALE,
-                [d.qpos[self._scene.steer_qpos] / self.car.max_steer],
-                self._previous_action,
-                [acceleration / ACCELERATION_SCALE],
-                gravity[:2],
+                goal_local / DISTANCE_SCALE,  # 0..1: goal x, y (car frame)
+                velocity[:2] / SPEED_SCALE,  # 2..3: forward, lateral speed
+                [d.sensor("car/gyro").data[2] / YAW_RATE_SCALE],  # 4: yaw rate
+                wheel_speeds / SPEED_SCALE,  # 5..8: 4 wheel linear speeds
+                [d.qpos[self._scene.steer_qpos] / self.car.max_steer],  # 9: steer angle
+                self._previous_action,  # 10..11: previous throttle, steer cmd
+                [acceleration / ACCELERATION_SCALE],  # 12: forward acceleration
+                gravity[:2],  # 13..14: gravity x, y (car frame)
             ]
         )
         return obs.astype(np.float32)

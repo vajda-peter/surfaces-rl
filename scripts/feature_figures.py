@@ -96,7 +96,7 @@ def latex_table(out: Path) -> None:
             else:
                 cells.append(f"{value * s.scale:.1f}{mark}")
         rows.append(
-            f"{name.replace('_', chr(92) + '_')} & {targets.friction:.2f} & "
+            f"{name.replace('_', r'\_')} & {targets.friction:.2f} & "
             f"{targets.rolling_resistance:.3f} & " + " & ".join(cells) + " \\\\"
         )
         print(f"  {name}: " + ", ".join(cells), flush=True)

@@ -7,7 +7,7 @@ bibliography. Values read through a secondary source say so.
 
 - Bohlinger, Nico, Grzegorz Czechmanowski, Maciej Krupka, Piotr Kicki, Krzysztof Walas, Jan Peters, and Davide Tateo. "One Policy to Run Them All: an End-to-end Learning Approach to Multi-Embodiment Locomotion." Proceedings of the 8th Conference on Robot Learning (CoRL 2024), PMLR 270, pp. 3356–3378 (2025). Eds. P. Agrawal, O. Kroemer, W. Burgard. arXiv:2409.06366. Trains in CPU MuJoCo and randomises ground friction, contact stiffness and damping (no ranges in the paper text).
 - Liu, Min, Deepak Pathak, and Ananye Agarwal. "LocoFormer: Generalist Locomotion via Long-Context Adaptation." Proceedings of the 9th Conference on Robot Learning (CoRL 2025), PMLR 305, pp. 532–546 (2025). arXiv:2509.23745.
-- MuJoCo documentation, https://mujoco.readthedocs.io: Modeling, XML Reference and Computation chapters. The code pins MuJoCo 3.3.7, so cite the documentation of that version (https://mujoco.readthedocs.io/en/3.3.7/). The table below was first written from the 3.14.0 docs; every passage in it was then checked in the 3.3.7 sources (tag `3.3.7` of the local clone in `../mujoco`, 13 and 22 Oct 2026).
+- MuJoCo documentation, https://mujoco.readthedocs.io: Modeling, XML Reference and Computation chapters. The code pins MuJoCo 3.3.7, so cite the documentation of that version (https://mujoco.readthedocs.io/en/3.3.7/). Every passage in the table below was verified against the MuJoCo 3.3.7 documentation sources (git tag `3.3.7`).
 
 ## MuJoCo behaviour the code relies on
 

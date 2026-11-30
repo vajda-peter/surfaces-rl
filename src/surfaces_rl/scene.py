@@ -5,6 +5,8 @@ This is the only module that knows about both sides. Everything global
 specs stay small and reusable.
 """
 
+import math
+
 import mujoco
 import numpy as np
 
@@ -18,6 +20,33 @@ TIMESTEP = 0.002  # s
 # the thin plate of the pull test at 0.68. impratio = 10 makes friction stiff
 # again (0.70 for both) without changing sinkage; needs elliptic cones.
 IMPRATIO = 10.0
+
+
+def apply_simulation_options(spec: mujoco.MjSpec) -> None:
+    """Apply the library's standard solver options to a spec.
+
+    Every simulation and calibration experiment uses these settings:
+    - 2 ms timestep with `implicitfast` (keeps stiff wheels and servos stable);
+    - elliptic friction cones (model tyre friction more faithfully than the
+      default pyramidal approximation) with `IMPRATIO` to prevent sideways creep
+      on soft soils.
+    """
+    spec.option.timestep = TIMESTEP
+    spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
+    spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
+    spec.option.impratio = IMPRATIO
+
+
+def quat_yaw(quat: np.ndarray) -> float:
+    """Heading angle (rad) about +z from a MuJoCo (w, x, y, z) quaternion."""
+    w, x, y, z = quat
+    return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+
+def quat_upright(quat: np.ndarray) -> float:
+    """World z-component of the body's up-axis (1 = level, <= 0 = inverted)."""
+    _, x, y, _ = quat
+    return float(1 - 2 * (x * x + y * y))
 
 
 def build_scene(
@@ -35,14 +64,7 @@ def build_scene(
     reusable.
     """
     spec = new_spec("scene")
-    # implicitfast integrates joint damping and actuator velocity terms
-    # implicitly, which keeps stiff wheels and servos stable at 2 ms.
-    spec.option.timestep = TIMESTEP
-    spec.option.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
-    # Elliptic friction cones model tyre friction more faithfully than the
-    # default pyramidal approximation.
-    spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
-    spec.option.impratio = IMPRATIO
+    apply_simulation_options(spec)
 
     spec.add_texture(
         name="sky",

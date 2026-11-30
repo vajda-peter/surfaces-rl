@@ -9,14 +9,16 @@ with MUJOCO_GL=osmesa (or egl).
 """
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
-from figure_style import AQUA, BLUE, INK, MUTED, ORANGE, YELLOW
+from figure_style import AQUA, BLUE, GRID, INK, MUTED, ORANGE, WIDTH, YELLOW
 
 from surfaces_rl.calibration import (
+    calibrate,
     drop_test,
     measure_sinkage,
     verify,
@@ -27,7 +29,7 @@ from surfaces_rl.spec import new_spec
 from surfaces_rl.srf import MATERIALS, ContactMaterial, flat
 from surfaces_rl.srf.materials import TOO_SOFT
 from surfaces_rl.srf.textures import APPEARANCES
-from surfaces_rl.vehicles import build_car
+from surfaces_rl.vehicles import WHEELS, build_car
 
 
 def box_sinkage(solref: tuple[float, float], mass: float) -> float:
@@ -49,7 +51,7 @@ def fig_sinkage(out: Path) -> None:
     light = [box_sinkage((tc, 1.0), 0.1) * 1e3 for tc in tcs]
     heavy = [box_sinkage((tc, 1.0), 10.0) * 1e3 for tc in tcs]
 
-    fig, ax = plt.subplots(figsize=(4.8, 3.0))
+    fig, ax = plt.subplots(figsize=(4.8, 2.3))
     ax.loglog(tcs, car, color=BLUE, marker="o", label="RC car (2.4 kg)")
     ax.loglog(tcs, light, color=ORANGE, marker="s", label="box, 0.1 kg")
     ax.loglog(tcs, heavy, color=AQUA, marker="x", linestyle="none", label="box, 10 kg")
@@ -127,8 +129,6 @@ def fig_calibration(out: Path, verified) -> None:
 
 def fig_drive(out: Path) -> None:
     """Forward speed at full throttle from standstill on four materials."""
-    from surfaces_rl.calibration import calibrate
-
     fig, ax = plt.subplots(figsize=(4.8, 2.7))
     for name, color in (
         ("asphalt_dry", BLUE),
@@ -155,10 +155,47 @@ def fig_drive(out: Path) -> None:
     plt.close(fig)
 
 
+def wheel_depth_while_driving(contact: ContactMaterial) -> tuple[np.ndarray, ...]:
+    """Mean deepest wheel penetration over 9 s: rest, 3 s full throttle, rest."""
+    model = build_scene(flat(contact), build_car()).compile()
+    data = mujoco.MjData(model)
+    wheels = {model.geom(f"car/{w}").id for w in WHEELS}
+    throttle = model.actuator("car/throttle").id
+    t, depth = [], []
+    while data.time < 9.0:
+        data.ctrl[throttle] = 1.0 if 3.0 <= data.time < 6.0 else 0.0
+        mujoco.mj_step(model, data)
+        deepest = dict.fromkeys(wheels, 0.0)
+        for c in data.contact[: data.ncon]:
+            g = c.geom1 if c.geom1 in wheels else c.geom2
+            if g in wheels:
+                deepest[g] = max(deepest[g], -c.dist)
+        t.append(data.time)
+        depth.append(1e3 * np.mean(list(deepest.values())))
+    return np.array(t), np.array(depth)
+
+
+def fig_lift(out: Path) -> None:
+    """Rolling friction lifts the car out of dry sand while it drives."""
+    contact = calibrate(MATERIALS["dry_sand"])
+    fig, ax = plt.subplots(figsize=(WIDTH, 1.7), layout="constrained")
+    ax.axvspan(3.0, 6.0, color=GRID, alpha=0.6, linewidth=0)
+    ax.text(4.5, 12.4, "full throttle", ha="center", fontsize=7, color=MUTED)
+    for condim, color in ((3, ORANGE), (6, BLUE)):
+        t, depth = wheel_depth_while_driving(replace(contact, condim=condim))
+        keep = t >= 2.0
+        ax.plot(t[keep], depth[keep], color=color, lw=1.2, label=f"condim {condim}")
+    ax.set_xlim(2.0, 9.0)
+    ax.set_ylim(0, 14)
+    ax.set_xlabel("time (s)")
+    ax.set_ylabel("wheel depth (mm)")
+    ax.legend(loc="center right", fontsize=7)
+    fig.savefig(out / "rolling_lift.pdf")
+    plt.close(fig)
+
+
 def fig_gallery(out: Path) -> None:
     """The car standing on every library material, seen from behind."""
-    from surfaces_rl.calibration import calibrate
-
     names = list(MATERIALS)
     cols = 4
     rows = -(-len(names) // cols)
@@ -229,6 +266,7 @@ def main() -> None:
     fig_sinkage(out)
     fig_drop(out)
     fig_drive(out)
+    fig_lift(out)
     fig_gallery(out)
     print(f"wrote figures and table to {out}")
 

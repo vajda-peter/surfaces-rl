@@ -1,34 +1,34 @@
-"""Command line entry point: `surfaces-rl check|view|materials|features|export`.
+"""Command-line entry point: `surfaces-rl <command> [options]`.
 
-check      compile the scene, drive straight at full throttle, report and
-           fail loudly if anything is non-finite or the car tipped over
-view       interactive viewer; drive with the arrow keys (macOS: run under
-           `mjpython`, see README)
-materials  calibrate every library material for the car and print its
-           targets next to what the simulation measures
-features   measure the largest step, gap, slope, ... the car gets past on
-           several materials (takes a few minutes)
-export     write the models as plain MJCF into models/ for reading
-train      train PPO for an RL experiment (--experiment), one run per seed
-evaluate   evaluate the trained runs of an experiment on its test surfaces
-           and print success, time to goal and overshoot per surface
+Commands:
+    check      compile the scene, drive straight at full throttle, report and
+               fail loudly if anything is non-finite or the car tipped over
+    view       interactive viewer; drive with the arrow keys (macOS: run under
+               `mjpython`, see README)
+    materials  calibrate every library material for the car and print its
+               targets next to what the simulation measures
+    features   measure the largest step, gap, slope, ... the car gets past on
+               several materials (takes a few minutes)
+    export     write the models as plain MJCF into models/ for reading
+    train      train PPO for an RL experiment (--experiment), one run per seed
+    evaluate   evaluate the trained runs of an experiment on its test surfaces
+               and print success, time to goal and overshoot per surface
 
-check and view drive on flat ground, or with --course on a course with
-every terrain feature once. view --policy lets a trained agent drive.
-train and evaluate need the RL dependencies: uv sync --extra rl.
+`check` and `view` drive on flat ground, or with `--course` on a course with
+every terrain feature once. `view --policy` lets a trained agent drive.
+`train` and `evaluate` need the RL dependencies (`uv sync --extra rl`).
 """
 
 import argparse
 import math
 import sys
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import mujoco
 import numpy as np
 
-from surfaces_rl.scene import build_scene
+from surfaces_rl.scene import build_scene, quat_upright
 from surfaces_rl.srf import (
     MATERIALS,
     ContactMaterial,
@@ -42,37 +42,32 @@ from surfaces_rl.srf import (
     course,
     flat,
 )
-from surfaces_rl.srf.textures import APPEARANCES
+from surfaces_rl.srf.textures import APPEARANCES, Appearance
 from surfaces_rl.vehicles import build_car
+from surfaces_rl.viewer import view, view_policy
 
 if TYPE_CHECKING:
     from surfaces_rl.rl.evaluate import Estimate
     from surfaces_rl.rl.experiments import Experiment
 
-# GLFW key codes, as delivered to the passive viewer's key_callback.
-KEY_RIGHT, KEY_LEFT, KEY_DOWN, KEY_UP, KEY_END = 262, 263, 264, 265, 269
-THROTTLE_STEP = 0.25
-STEER_STEP = 0.1  # rad
+__all__ = [
+    "CheckReport",
+    "check",
+    "check_course",
+    "demo_features",
+    "features",
+    "main",
+    "materials",
+    "run_check",
+    "view",
+    "view_policy",
+]
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog="surfaces-rl",
-        description=__doc__,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument(
-        "command",
-        choices=[
-            "check",
-            "view",
-            "materials",
-            "features",
-            "export",
-            "train",
-            "evaluate",
-        ],
-    )
+# ---------------------------------------------------------------- CLI parsing
+
+
+def _add_ground_args(parser: argparse.ArgumentParser) -> None:
     ground = parser.add_mutually_exclusive_group()
     ground.add_argument(
         "--friction",
@@ -89,26 +84,74 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="drive over every terrain feature instead of flat ground",
     )
-    parser.add_argument("--seconds", type=float, default=3.0, help="check duration")
-    rl = parser.add_argument_group("RL (train, evaluate, view --policy)")
-    rl.add_argument(
+
+
+def _add_rl_experiment_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
         "--experiment",
         default="e1_asphalt",
         help="e1_asphalt, e2_mixture or e2_all (see surfaces_rl/rl/experiments.py)",
     )
-    rl.add_argument("--seeds", type=int, nargs="+", help="runs to train or evaluate")
-    rl.add_argument("--steps", type=int, help="environment steps per training run")
-    rl.add_argument(
-        "--policy",
-        help="view: a run directory (results/rl/<experiment>/seed<k>) to drive",
+    parser.add_argument(
+        "--seeds", type=int, nargs="+", help="runs to train or evaluate"
     )
-    args = parser.parse_args(argv)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="surfaces-rl",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_check = sub.add_parser("check", help="drive straight at full throttle and report")
+    _add_ground_args(p_check)
+    p_check.add_argument(
+        "--seconds", type=float, default=3.0, help="drive duration on flat ground (s)"
+    )
+
+    p_view = sub.add_parser("view", help="open interactive MuJoCo viewer")
+    _add_ground_args(p_view)
+    p_view.add_argument(
+        "--policy",
+        help="run directory (results/rl/<experiment>/seed<k>) to let an RL agent drive",
+    )
+
+    sub.add_parser("materials", help="calibrate and verify all library materials")
+    sub.add_parser("features", help="measure traversability limits across materials")
+    sub.add_parser("export", help="regenerate plain MJCF models in models/")
+
+    p_train = sub.add_parser("train", help="train PPO policies for an RL experiment")
+    _add_rl_experiment_args(p_train)
+    p_train.add_argument("--steps", type=int, help="environment steps per training run")
+
+    p_eval = sub.add_parser(
+        "evaluate", help="evaluate trained RL policies and baselines"
+    )
+    _add_rl_experiment_args(p_eval)
+    return parser
+
+
+def _resolve_contact(
+    material: str | None, friction: float | None, on_course: bool
+) -> tuple[ContactMaterial, Appearance | None]:
+    if material:
+        from surfaces_rl.calibration import calibrate
+
+        # Soft soils are calibrated on the geometry they are driven on.
+        contact = calibrate(MATERIALS[material], ground=course if on_course else flat)
+        return contact, APPEARANCES[material]
+    base = ContactMaterial()
+    mu = base.friction[0] if friction is None else friction
+    return ContactMaterial(friction=(mu, *base.friction[1:])), None
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
 
     if args.command in ("train", "evaluate"):
         return rl_command(args)
-    if args.command == "view" and args.policy:
-        return view_policy(args.policy, args.material or "asphalt_dry")
-
     if args.command == "materials":
         return materials()
     if args.command == "features":
@@ -119,31 +162,24 @@ def main(argv: list[str] | None = None) -> int:
         for path in export_models():
             print(f"wrote {path}")
         return 0
+    if args.command == "view" and args.policy:
+        return view_policy(args.policy, args.material or "asphalt_dry")
 
-    appearance = None
-    if args.material:
-        from surfaces_rl.calibration import calibrate
-
-        # Soft soils are calibrated on the geometry they are driven on.
-        contact = calibrate(
-            MATERIALS[args.material], ground=course if args.course else flat
-        )
-        appearance = APPEARANCES[args.material]
-    else:
-        base = ContactMaterial()
-        friction = base.friction[0] if args.friction is None else args.friction
-        contact = ContactMaterial(friction=(friction, *base.friction[1:]))
-
+    contact, appearance = _resolve_contact(args.material, args.friction, args.course)
     if args.command == "check" and args.course:
         return check_course(contact)
-    if args.course:
-        surface = course(contact, demo_features(), appearance=appearance)
-    else:
-        surface = flat(contact, appearance=appearance)
+    surface = (
+        course(contact, demo_features(), appearance=appearance)
+        if args.course
+        else flat(contact, appearance=appearance)
+    )
     model = build_scene(surface, build_car()).compile()
     if args.command == "check":
         return check(model, args.seconds)
     return view(model)
+
+
+# ---------------------------------------------------------------- checks & tables
 
 
 def demo_features() -> tuple[Feature, ...]:
@@ -169,13 +205,13 @@ def check_course(contact: ContactMaterial) -> int:
     """
     from surfaces_rl.traversability import drive_course
 
-    features = demo_features()
-    run = drive_course(features, contact)
-    print("demo course: " + ", ".join(type(f).__name__.lower() for f in features))
+    demo = demo_features()
+    run = drive_course(demo, contact)
+    print("demo course: " + ", ".join(type(f).__name__.lower() for f in demo))
     if run.passed:
         print(f"  passed every feature in {run.time:.2f} s")
     elif run.stopped_at is not None:
-        name = type(features[run.stopped_at]).__name__.lower()
+        name = type(demo[run.stopped_at]).__name__.lower()
         print(
             f"  stopped by feature {run.stopped_at} ({name}) at x = {run.furthest:.2f} m"
         )
@@ -215,13 +251,12 @@ def run_check(model: mujoco.MjModel, seconds: float) -> CheckReport:
         np.mean([data.sensor(f"car/rear_{s}_speed").data[0] for s in ("left", "right")])
     )
     slip = (wheel_speed - speed) / max(abs(wheel_speed), abs(speed), 1e-6)
-    quat = data.sensor("car/quat").data
-    upright = 1 - 2 * (quat[1] ** 2 + quat[2] ** 2)
+    upright = quat_upright(data.sensor("car/quat").data)
     return CheckReport(
         distance=float(data.sensor("car/pos").data[0]),
         speed=speed,
         rear_wheel_slip=slip,
-        upright=float(upright),
+        upright=upright,
         airborne=airborne / steps,
         finite=bool(np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()),
     )
@@ -290,62 +325,6 @@ def features() -> int:
     return 0
 
 
-def view(model: mujoco.MjModel) -> int:
-    import mujoco.viewer
-
-    data = mujoco.MjData(model)
-    throttle_id = model.actuator("car/throttle").id
-    steer_id = model.actuator("car/steer").id
-    max_steer = model.actuator_ctrlrange[steer_id][1]
-
-    def on_key(key: int) -> None:
-        if key == KEY_UP:
-            data.ctrl[throttle_id] = min(data.ctrl[throttle_id] + THROTTLE_STEP, 1.0)
-        elif key == KEY_DOWN:
-            data.ctrl[throttle_id] = max(data.ctrl[throttle_id] - THROTTLE_STEP, -1.0)
-        elif key == KEY_LEFT:
-            data.ctrl[steer_id] = min(data.ctrl[steer_id] + STEER_STEP, max_steer)
-        elif key == KEY_RIGHT:
-            data.ctrl[steer_id] = max(data.ctrl[steer_id] - STEER_STEP, -max_steer)
-        elif key == KEY_END:
-            data.ctrl[:] = 0
-        else:
-            return
-        print(
-            f"throttle {data.ctrl[throttle_id]:+.2f}  steer {data.ctrl[steer_id]:+.2f} rad"
-        )
-
-    print(
-        "arrows: up/down throttle, left/right steer, End: stop. Close window to quit."
-    )
-    try:
-        viewer = mujoco.viewer.launch_passive(model, data, key_callback=on_key)
-    except RuntimeError as err:
-        if sys.platform == "darwin":
-            print(
-                "On macOS the viewer must run under mjpython:\n  uv run mjpython -m surfaces_rl view"
-            )
-        raise SystemExit(str(err)) from err
-
-    with viewer:
-        viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
-        viewer.cam.trackbodyid = model.body("car/chassis").id
-        viewer.cam.distance = 1.5
-        viewer.cam.azimuth = 0.0  # look along +x, i.e. from behind the car
-        viewer.cam.elevation = -20.0
-
-        frame = 1 / 60
-        steps_per_frame = max(1, round(frame / model.opt.timestep))
-        while viewer.is_running():
-            start = time.perf_counter()
-            with viewer.lock():
-                for _ in range(steps_per_frame):
-                    mujoco.mj_step(model, data)
-            viewer.sync()
-            time.sleep(max(0.0, frame - (time.perf_counter() - start)))
-    return 0
-
-
 # ---------------------------------------------------------------- RL
 
 
@@ -384,16 +363,18 @@ def evaluate_experiment(experiment: "Experiment", seeds: tuple[int, ...]) -> int
         )
         return 1
     with ProcessPoolExecutor(max_workers=len(trained) + len(ev.BASELINES)) as pool:
-        runs = [
+        run_futures = [
             pool.submit(ev.evaluate_run, experiment.run_dir(s), experiment.name)
             for s in trained
         ]
-        baselines = {
+        baseline_futures = {
             label: pool.submit(ev.evaluate_baseline, label, experiment.name)
             for label in ev.BASELINES
         }
-        runs = [r.result() for r in runs]
-        baselines = {k: v.result() for k, v in baselines.items()}
+        runs = [future.result() for future in run_futures]
+        baselines = {
+            label: future.result() for label, future in baseline_futures.items()
+        }
 
     conditions = experiment.conditions()
     summary = ev.summarize(runs, conditions)
@@ -443,74 +424,6 @@ def _estimate(e: "Estimate", fmt: str) -> str:
     if e.runs == 0:
         return f"{'-':^17}"
     return f"{fmt.format(e.mean)} [{fmt.format(e.low).strip()}, {fmt.format(e.high).strip()}]"
-
-
-def view_policy(run: str, material: str) -> int:
-    """Let a trained agent drive on `material`; a new goal after every episode."""
-    import functools
-    from pathlib import Path
-
-    import mujoco.viewer
-
-    from surfaces_rl.calibration import calibrate
-    from surfaces_rl.rl.env import DriveToGoal
-    from surfaces_rl.rl.evaluate import deterministic
-    from surfaces_rl.rl.train import load
-
-    path = Path(run)
-    policy = deterministic(load(path.parent if path.suffix == ".zip" else path))
-    env = DriveToGoal(
-        {material: calibrate(MATERIALS[material])},
-        ground=functools.partial(flat, appearance=APPEARANCES[material]),
-    )
-    obs, _ = env.reset(seed=0)
-    print(f"{run} driving on {material}; the green disc is the goal. Close to quit.")
-    try:
-        viewer = mujoco.viewer.launch_passive(env.model, env.data)
-    except RuntimeError as err:
-        if sys.platform == "darwin":
-            print(
-                "On macOS the viewer must run under mjpython:\n  uv run mjpython -m surfaces_rl view --policy ..."
-            )
-        raise SystemExit(str(err)) from err
-
-    with viewer:
-        viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
-        viewer.cam.trackbodyid = env.model.body("car/chassis").id
-        viewer.cam.distance, viewer.cam.azimuth, viewer.cam.elevation = 2.5, 0.0, -30.0
-        while viewer.is_running():
-            start = time.perf_counter()
-            with viewer.lock():
-                obs, _, terminated, truncated, info = env.step(policy(obs))
-                if terminated or truncated:
-                    outcome = (
-                        "stopped at the goal"
-                        if info["success"]
-                        else info["failure"] or "time out"
-                    )
-                    print(
-                        f"  {outcome} after {info['time']:.2f} s, overshoot {info['overshoot']:.2f} m"
-                    )
-                    obs, _ = env.reset()
-                _draw_goal(viewer.user_scn, env.goal, env.task.goal_radius)
-            viewer.sync()
-            time.sleep(
-                max(0.0, env.task.control_period - (time.perf_counter() - start))
-            )
-    return 0
-
-
-def _draw_goal(scene: mujoco.MjvScene, goal: np.ndarray, radius: float) -> None:
-    """A flat green disc of the goal radius, drawn on top of the ground."""
-    mujoco.mjv_initGeom(
-        scene.geoms[0],
-        mujoco.mjtGeom.mjGEOM_CYLINDER,
-        np.array([radius, 0.001, 0.0]),
-        np.array([goal[0], goal[1], 0.001]),
-        np.eye(3).flatten(),
-        np.array([0.1, 0.8, 0.3, 0.5], np.float32),
-    )
-    scene.ngeom = 1
 
 
 if __name__ == "__main__":

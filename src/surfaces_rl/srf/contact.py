@@ -17,6 +17,7 @@ stay surface-agnostic.
 Reference: MuJoCo docs, Modeling -> Contact parameters.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import mujoco
@@ -49,3 +50,7 @@ class ContactMaterial:
         geom.solimp = self.solimp
         geom.condim = self.condim
         geom.priority = SURFACE_PRIORITY
+
+
+# A ground builder turns a ContactMaterial into a surface MjSpec (e.g. `flat` or `course`).
+Ground = Callable[[ContactMaterial], mujoco.MjSpec]

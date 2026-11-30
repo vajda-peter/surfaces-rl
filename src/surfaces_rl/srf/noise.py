@@ -21,7 +21,8 @@ deterministic for a given `numpy.random.Generator`.
 import numpy as np
 
 
-def _smoothstep(t: np.ndarray) -> np.ndarray:
+def smoothstep(t: np.ndarray) -> np.ndarray:
+    """Cubic Hermite interpolation 3t^2 - 2t^3 on [0, 1] with zero slope at the ends."""
     return t * t * (3 - 2 * t)
 
 
@@ -31,7 +32,7 @@ def value_noise(rng: np.random.Generator, size: int, cells: int) -> np.ndarray:
     coord = np.arange(size) * cells / size
     i0 = np.floor(coord).astype(int)
     i1 = (i0 + 1) % cells  # wrap around: this is what makes it tile
-    t = _smoothstep(coord - i0)
+    t = smoothstep(coord - i0)
     rows0 = lattice[i0][:, i0] * (1 - t)[None, :] + lattice[i0][:, i1] * t[None, :]
     rows1 = lattice[i1][:, i0] * (1 - t)[None, :] + lattice[i1][:, i1] * t[None, :]
     return rows0 * (1 - t)[:, None] + rows1 * t[:, None]

@@ -181,14 +181,19 @@ def write_csv(episodes: Sequence[Episode], path: Path) -> None:
 
 
 def read_csv(path: Path) -> list[Episode]:
-    types = {f.name: f.type for f in fields(Episode)}
     with path.open(newline="") as f:
         return [
             Episode(
-                **{
-                    k: (v == "True") if types[k] is bool else types[k](v)
-                    for k, v in row.items()
-                }
+                surface=row["surface"],
+                goal_x=float(row["goal_x"]),
+                goal_y=float(row["goal_y"]),
+                success=row["success"] == "True",
+                failure=row["failure"],
+                time=float(row["time"]),
+                distance=float(row["distance"]),
+                overshoot=float(row["overshoot"]),
+                ret=float(row["ret"]),
+                ground=row.get("ground", FLAT),
             )
             for row in csv.DictReader(f)
         ]
