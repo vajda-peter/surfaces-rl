@@ -185,8 +185,9 @@ def fig_stops(out: Path) -> None:
         "gap, 119 mm": (Gap(0.1188), 6.0, -0.12, -10, 0.75, 90),
         "pothole, 26 mm": (Pothole(0.0258, diameter=0.3), 2.5, 0.1, -35, 0.7, 150),
     }
+    # Panel height from the 4:3 pictures, plus room for the titles above.
     fig, axes = plt.subplots(
-        1, len(panels), figsize=(WIDTH, WIDTH / len(panels) * 0.86)
+        1, len(panels), figsize=(WIDTH, WIDTH / len(panels) * 270 / 360 + 0.25)
     )
     for ax, (label, (feature, seconds, dx, elevation, distance, azimuth)) in zip(
         axes, panels.items()
@@ -200,7 +201,7 @@ def fig_stops(out: Path) -> None:
         ax.axis("off")
         ax.set_title(label, fontsize=7, color=INK, pad=2)
     fig.tight_layout(pad=0.3)
-    fig.savefig(out / "feature_stops.pdf", dpi=300)
+    fig.savefig(out / "feature_stops.pdf", dpi=300, bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
 
 
