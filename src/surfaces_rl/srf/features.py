@@ -22,11 +22,14 @@ finer grid and the deeper the wheel sinks). A `solref` calibrated on `flat`
 therefore sinks deeper on boxes (dry sand: 20 mm instead of 10) and less
 deep on height fields (1.7 mm with the box calibration). In depth, rigid
 materials barely notice (< 0.3 mm). For soft soils, calibrate on the
-geometry you drive on: `calibrate(material, ground=course)`. That covers
-boxes only: soils are not calibrated on height fields, and a height field
-also raises the rolling resistance of every material (dry asphalt coasts
-with 0.020 instead of 0.015 on a 2 cm grid, dry sand with 0.30 instead of
-0.24).
+geometry you drive on: `calibrate(material, ground=course)` for boxes.
+A height field also changes the rolling resistance (box-calibrated dry
+sand coasts with 0.32 instead of 0.24 on a 2 cm grid, dry asphalt with
+0.019 instead of 0.015), so for a soil on rough ground calibrate both on
+a `level_hfield` of the same grid:
+`calibrate(material, ground=level_hfield, fit_rolling=True)`. On the 1 cm
+grid of a pothole that fails: a wheel in dry sand reaches MuJoCo's cap of
+50 contacts per geom pair, and `calibrate` refuses.
 
 Sizes are in metres, and features know nothing about the vehicle. What a
 vehicle can drive over is measured in `surfaces_rl.traversability`.
@@ -368,3 +371,17 @@ def course(
     )
     ContactMaterial().apply(floor)
     return spec
+
+
+def level_hfield(
+    material: ContactMaterial = ContactMaterial(), cell: float = 0.02
+) -> mujoco.MjSpec:
+    """A course whose first 2 m around the origin are a level height field.
+
+    A ground builder for calibrating soils on height-field geometry: the
+    vehicle spawns at the origin on the height field, with room to coast.
+    `cell` is the grid of the height field; the default matches `Rough`.
+    """
+    return course(
+        material, [Rough(height=0.0, run=4.0, cell=cell)], start=-3.0, first=-2.0
+    )

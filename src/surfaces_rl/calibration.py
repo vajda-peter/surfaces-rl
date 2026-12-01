@@ -16,9 +16,14 @@ solref time constant is found by bisection on the measured sinkage.
 
 Softness also depends on the ground's geometry. MuJoCo softens each contact
 on its own, and a wheel gets 2 contacts on a plane but 1 on a box, so the
-same solref sinks twice as deep on a box. The sinkage experiments therefore
-take a `ground` builder (default `flat`); use `ground=course` to calibrate
-for the box track of `srf.features`.
+same solref sinks twice as deep on a box. The experiments therefore take a
+`ground` builder (default `flat`); use `ground=course` to calibrate for the
+box track of `srf.features`. On a height field the many contacts also move
+the rolling resistance off its analytic mapping, so
+`calibrate(..., ground=level_hfield, fit_rolling=True)` finds the rolling
+friction by bisection on the coast-down as well. A soil whose wheel reaches
+MuJoCo's cap of contacts per geom pair is refused: beyond it MuJoCo drops
+contacts, and the softness is no longer the one calibrated.
 
 Like `scene`, this module knows both surfaces and vehicles.
 """
@@ -46,6 +51,10 @@ DAMPRATIO = 1.0
 # Pull test: speed (m/s) above which the plate counts as sliding.
 SLIP_SPEED = 0.01
 BISECTION_STEPS = 30
+# Rolling-friction fit on height fields: search friction[2] between 0 and
+# this multiple of its analytic value.
+ROLL_SCALE_MAX = 3.0
+ROLL_BISECTION_STEPS = 12
 
 
 def wheel_contact(p: CarParams = CarParams()) -> WheelContact:
@@ -74,17 +83,38 @@ def measure_sinkage(
     ground: Ground = flat,
 ) -> float:
     """Mean over the four wheels of their deepest penetration at rest (m)."""
+    deepest, _ = _wheels_at_rest(contact, p, seconds, ground)
+    return float(np.mean(deepest))
+
+
+def wheel_contacts(
+    contact: ContactMaterial,
+    p: CarParams = CarParams(),
+    seconds: float = 3.0,
+    ground: Ground = flat,
+) -> int:
+    """Largest number of contacts any wheel has with the ground at rest."""
+    _, counts = _wheels_at_rest(contact, p, seconds, ground)
+    return max(counts)
+
+
+def _wheels_at_rest(
+    contact: ContactMaterial, p: CarParams, seconds: float, ground: Ground
+) -> tuple[list[float], list[int]]:
+    """Per wheel: deepest penetration (m) and number of contacts, at rest."""
     model = build_scene(ground(contact), build_car(p)).compile()
     data = mujoco.MjData(model)
     for _ in range(round(seconds / model.opt.timestep)):
         mujoco.mj_step(model, data)
-    wheel_ids = {model.geom(f"car/{w}").id for w in WHEELS}
-    deepest: dict[int, float] = {}
+    wheel_ids = [model.geom(f"car/{w}").id for w in WHEELS]
+    deepest = dict.fromkeys(wheel_ids, 0.0)
+    counts = dict.fromkeys(wheel_ids, 0)
     for c in data.contact[: data.ncon]:
-        g = c.geom1 if c.geom1 in wheel_ids else c.geom2
-        if g in wheel_ids:
-            deepest[g] = max(deepest.get(g, 0.0), -c.dist)
-    return float(np.mean([deepest.get(g, 0.0) for g in wheel_ids]))
+        g = c.geom1 if c.geom1 in deepest else c.geom2
+        if g in deepest:
+            deepest[g] = max(deepest[g], -c.dist)
+            counts[g] += 1
+    return list(deepest.values()), list(counts.values())
 
 
 def coast_down(
@@ -92,6 +122,7 @@ def coast_down(
     p: CarParams = CarParams(),
     speed: float = 1.0,
     seconds: float = 0.2,
+    ground: Ground = flat,
 ) -> float:
     """Rolling resistance coefficient C_rr measured from free deceleration.
 
@@ -111,7 +142,7 @@ def coast_down(
     (MuJoCo docs: Computation -> Physical realism and soft contacts.)
     """
     p = replace(p, drive_damping=0.0, bearing_damping=0.0)
-    model = build_scene(flat(contact), build_car(p)).compile()
+    model = build_scene(ground(contact), build_car(p)).compile()
     data = mujoco.MjData(model)
     for _ in range(round(1.0 / model.opt.timestep)):  # settle into the ground
         mujoco.mj_step(model, data)
@@ -240,27 +271,87 @@ def calibrate_timeconst(
     return math.exp(mid)
 
 
+def calibrate_rolling(
+    contact: ContactMaterial,
+    target_crr: float,
+    p: CarParams = CarParams(),
+    rtol: float = 0.03,
+    ground: Ground = flat,
+) -> ContactMaterial:
+    """Bisect the rolling friction friction[2] until the coast-down hits C_rr.
+
+    The search runs between no rolling friction and ROLL_SCALE_MAX times the
+    analytic value already in `contact`. On a height field part of the
+    resistance comes from the contacts themselves: box-calibrated dry sand
+    coasts with C_rr 0.24 even without rolling friction. Raises ValueError
+    if the target lies outside what the search range reaches.
+    """
+    base = contact.friction[2]
+
+    def with_roll(roll: float) -> ContactMaterial:
+        slide, torsion, _ = contact.friction
+        return replace(contact, friction=(slide, torsion, roll))
+
+    def crr(scale: float) -> float:
+        return coast_down(with_roll(base * scale), p, ground=ground)
+
+    lo, hi = 0.0, ROLL_SCALE_MAX
+    at_lo = crr(lo)
+    if at_lo > target_crr * (1 + rtol):
+        raise ValueError(
+            f"C_rr {at_lo:.3f} without rolling friction already exceeds {target_crr:.3f}"
+        )
+    if at_lo >= target_crr * (1 - rtol):
+        return with_roll(0.0)
+    if crr(hi) < target_crr * (1 - rtol):
+        raise ValueError(f"C_rr {target_crr:.3f} not reached on this ground")
+    mid = hi
+    for _ in range(ROLL_BISECTION_STEPS):
+        mid = (lo + hi) / 2
+        c = crr(mid)
+        if abs(c - target_crr) <= rtol * target_crr:
+            break
+        lo, hi = (mid, hi) if c < target_crr else (lo, mid)
+    return with_roll(base * mid)
+
+
 @cache
 def calibrate(
-    material: Material, p: CarParams = CarParams(), ground: Ground = flat
+    material: Material,
+    p: CarParams = CarParams(),
+    ground: Ground = flat,
+    fit_rolling: bool = False,
 ) -> ContactMaterial:
     """The `ContactMaterial` that makes car `p` feel like `material` on `ground`.
 
-    `ground` only matters for soils: their softness is calibrated on it
-    (see the module docstring). Raises ValueError for soils the car would
-    sink into beyond its ground clearance.
+    `ground` matters for soils, whose softness is calibrated on it, and with
+    `fit_rolling`, which also fits the rolling friction on it by coast-down
+    (for height fields; see the module docstring). Raises ValueError for
+    soils the car would sink into beyond its ground clearance, and for soils
+    whose resting wheel reaches MuJoCo's cap of contacts per geom pair.
     """
     wheel = wheel_contact(p)
     targets = material.targets(wheel)
     if targets.sinkage is None:
-        return contact_material(targets, wheel.radius, RIGID_SOLREF)
-    if targets.sinkage >= ground_clearance(p):
-        raise ValueError(
-            f"{material.name}: sinkage {targets.sinkage * 1e3:.0f} mm exceeds "
-            f"ground clearance {ground_clearance(p) * 1e3:.0f} mm"
+        contact = contact_material(targets, wheel.radius, RIGID_SOLREF)
+    else:
+        if targets.sinkage >= ground_clearance(p):
+            raise ValueError(
+                f"{material.name}: sinkage {targets.sinkage * 1e3:.0f} mm exceeds "
+                f"ground clearance {ground_clearance(p) * 1e3:.0f} mm"
+            )
+        tc = calibrate_timeconst(targets.sinkage, p, ground=ground)
+        contact = contact_material(targets, wheel.radius, (tc, DAMPRATIO))
+        if wheel_contacts(contact, p, ground=ground) >= mujoco.mjMAXCONPAIR:
+            raise ValueError(
+                f"{material.name}: a wheel reaches MuJoCo's cap of "
+                f"{mujoco.mjMAXCONPAIR} contacts per geom pair on this ground"
+            )
+    if fit_rolling:
+        contact = calibrate_rolling(
+            contact, targets.rolling_resistance, p, ground=ground
         )
-    tc = calibrate_timeconst(targets.sinkage, p, ground=ground)
-    return contact_material(targets, wheel.radius, (tc, DAMPRATIO))
+    return contact
 
 
 @dataclass(frozen=True)
