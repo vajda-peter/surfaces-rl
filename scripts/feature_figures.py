@@ -41,7 +41,7 @@ from surfaces_rl.traversability import (
     K_LATERAL,
     SWEEPS,
     TABLE_MATERIALS,
-    limits,
+    material_limits,
 )
 from surfaces_rl.vehicles import CarParams, build_car
 
@@ -211,13 +211,13 @@ def latex_table(out: Path) -> None:
     for name in TABLE_MATERIALS:
         material = MATERIALS[name]
         targets = material.targets(wheel)
-        found = limits(calibrate(material, ground=course))
+        found = material_limits(material)
         cells = []
         for s in SWEEPS:
             value = found[s.label]
-            # Soils are calibrated on boxes, not on height fields.
-            on_hfield = isinstance(s.make(s.lo), (Pothole, Rough))
-            mark = "$^\\dagger$" if material.soil is not None and on_hfield else ""
+            # A soil in a pothole keeps its box calibration (1 cm grid).
+            in_pothole = isinstance(s.make(s.lo), Pothole)
+            mark = "$^\\dagger$" if material.soil is not None and in_pothole else ""
             if value is None:
                 cells.append("--")
             elif value >= s.hi:
@@ -244,7 +244,7 @@ def latex_table(out: Path) -> None:
         "after a 1\\,m run-up. Slope: a hill 30\\,cm high. Pothole: 30\\,cm "
         "across, wider than the car's track. Rough: peak-to-valley height of a "
         "2\\,m stretch. $\\geq$: even the largest value tried. $^\\dagger$: a "
-        "soil on a height field, where its softness is not calibrated; "
+        "soil in a pothole, whose 1\\,cm grid it cannot be calibrated on; "
         "indicative only. Car: wheel radius "
         f"{p.wheel_radius * 1e3:.0f}\\,mm, ground clearance "
         f"{ground_clearance(p) * 1e3:.0f}\\,mm, wheelbase {p.wheelbase * 1e3:.0f}\\,mm, "

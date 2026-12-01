@@ -5,6 +5,7 @@ steering controller holds the centre line, and reports whether it got past
 the features. `limit` bisects one feature parameter (step height, slope
 angle, gap width, ...) for the largest value the car still gets past, and
 `limits` runs the standard SWEEPS for one surface material.
+`material_limits` first calibrates a library material for each feature.
 
 Results are specific to the vehicle and the surface material. For the RC car
 they are best read relative to its geometry: wheel radius 5 cm, ground
@@ -20,9 +21,19 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
+from surfaces_rl.calibration import calibrate
 from surfaces_rl.scene import build_scene, quat_upright, quat_yaw
-from surfaces_rl.srf import ContactMaterial
-from surfaces_rl.srf.features import Feature, Gap, Pothole, Rough, Slope, Step, course
+from surfaces_rl.srf import ContactMaterial, Material
+from surfaces_rl.srf.features import (
+    Feature,
+    Gap,
+    Pothole,
+    Rough,
+    Slope,
+    Step,
+    course,
+    level_hfield,
+)
 from surfaces_rl.vehicles import CarParams, build_car
 
 FINISH = 2.0  # m of flat track after the last feature
@@ -167,13 +178,40 @@ TABLE_MATERIALS = (
 
 
 def limits(
-    contact: ContactMaterial, p: CarParams = CarParams()
+    contact: ContactMaterial,
+    p: CarParams = CarParams(),
+    rough: ContactMaterial | None = None,
 ) -> dict[str, float | None]:
-    """The limit of every sweep in SWEEPS; None if even its lower bound fails."""
+    """The limit of every sweep in SWEEPS; None if even its lower bound fails.
+
+    rough: material of the rough ground alone, e.g. a soil calibrated on a
+        height field; by default the rough ground is made of `contact`.
+    """
     out: dict[str, float | None] = {}
     for sweep in SWEEPS:
+        make = sweep.make
+        if rough is not None and isinstance(make(sweep.lo), Rough):
+            make = lambda h: Rough(h, material=rough)  # noqa: E731
         try:
-            out[sweep.label] = limit(sweep.make, sweep.lo, sweep.hi, contact, p)
+            out[sweep.label] = limit(make, sweep.lo, sweep.hi, contact, p)
         except ValueError:
             out[sweep.label] = None
     return out
+
+
+def material_limits(
+    material: Material, p: CarParams = CarParams()
+) -> dict[str, float | None]:
+    """`limits` of `material`, calibrated for the geometry of each feature.
+
+    The course is calibrated on boxes. A soil on rough ground is calibrated
+    on a level height field with the same 2 cm grid, softness and rolling
+    friction both. Potholes keep the box calibration: on their 1 cm grid a
+    wheel in a soil can reach MuJoCo's cap of contacts per geom pair, so
+    their soil limits are indicative only.
+    """
+    contact = calibrate(material, p, ground=course)
+    rough = None
+    if material.soil is not None:
+        rough = calibrate(material, p, ground=level_hfield, fit_rolling=True)
+    return limits(contact, p, rough)
