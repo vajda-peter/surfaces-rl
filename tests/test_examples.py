@@ -3,6 +3,7 @@
 examples/ holds the chapter's listings word for word: cart.xml (Listing 2.1),
 drive_cart.py (Listing 2.2) and cart_contacts.py (Listing 2.3). cart_spec.py
 builds the same cart in code; the chapter no longer prints it.
+library_example.py is the listing of Chapter 6, the car on calibrated ice.
 """
 
 import runpy
@@ -55,6 +56,24 @@ def test_resting_cart_prints_the_contacts_quoted_in_the_listing(monkeypatch, cap
     quoted = [line[2:].split("    ")[0].rstrip() for line in source if line[:2] == "# "]
     assert printed == quoted
     assert len(printed) == 4
+
+
+def test_library_example_spins_on_ice_as_quoted(monkeypatch, capsys):
+    """0.71 m in 2 s on ice, 2.3 m on dry asphalt: the comment of Chapter 6."""
+    monkeypatch.chdir(EXAMPLES)
+    globals_ = runpy.run_path("library_example.py")
+    assert float(capsys.readouterr().out) == pytest.approx(0.71, abs=0.005)
+
+    from surfaces_rl.calibration import calibrate
+    from surfaces_rl.srf import MATERIALS
+
+    asphalt = calibrate(MATERIALS["asphalt_dry"])
+    model = globals_["build_scene"](globals_["flat"](asphalt), globals_["build_car"]())
+    model = model.compile()
+    data = mujoco.MjData(model)
+    data.ctrl[model.actuator("car/throttle").id] = 1.0
+    mujoco.mj_step(model, data, nstep=1000)
+    assert data.sensor("car/pos").data[0] == pytest.approx(2.3, abs=0.05)
 
 
 @pytest.mark.parametrize("name", ["chassis", "rear", "front"])
