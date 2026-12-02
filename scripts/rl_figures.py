@@ -50,6 +50,23 @@ SHOWN = {  # experiment: (colour, legend label)
 }
 HELD_OUT = EXPERIMENTS["e2_mixture"]  # whose held-out surfaces are marked
 BASELINE_HEADERS = {"braking_late": "late", "braking_early": "early"}
+NAMES = {  # material key: the name the thesis uses
+    "asphalt_dry": "dry asphalt",
+    "asphalt_wet": "wet asphalt",
+    "concrete_wet": "wet concrete",
+    "earth_dry": "dry earth road",
+    "earth_wet": "wet earth road",
+    "snow_packed": "packed snow",
+    "dry_sand": "dry sand",
+    "lete_sand": "LETE sand",
+    "sandy_loam": "sandy loam",
+    "loam_wet": "wet loam",
+    "clay_wet": "wet clay",
+}
+
+
+def surface_name(key: str) -> str:
+    return NAMES.get(key, key)
 
 
 def surface_order() -> list[str]:
@@ -152,7 +169,7 @@ def fig_trajectories(out: Path, root: Path, goal: float = 3.0) -> None:
             ax.plot(t, x, color=color, label=label)
             if info["success"]:
                 ax.plot(t[-1], x[-1], "o", color=color, markeredgecolor="white")
-        ax.set_title(surface.replace("_", " "), fontsize=9, color=MUTED)
+        ax.set_title(surface_name(surface), fontsize=9, color=MUTED)
         ax.set_xlabel("time (s)")
         ax.set_xlim(left=0)
     axes[0].set_ylabel("distance driven (m)")
@@ -329,7 +346,7 @@ def main() -> None:
         out / "rl_surfaces.pdf",
         root,
         on_surfaces,
-        [s.replace("_", " ") for s in order],
+        [surface_name(s) for s in order],
         tuple(SHOWN),
         tags,
     )
@@ -338,7 +355,7 @@ def main() -> None:
         out / "rl_table.tex",
         root,
         on_surfaces,
-        [tex(s) + marks.get(HELD_OUT.group(s), "") for s in order],
+        [surface_name(s) + marks.get(HELD_OUT.group(s), "") for s in order],
         tuple(SHOWN),
         "The RL agents on every surface, on flat ground. $^\\dagger$/$^\\ddagger$: "
         "held out of the E2 mixture for interpolation/extrapolation.",
