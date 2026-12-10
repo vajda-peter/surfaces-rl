@@ -282,8 +282,9 @@ def calibrate_rolling(
 
     The search runs between no rolling friction and ROLL_SCALE_MAX times the
     analytic value already in `contact`. On a height field part of the
-    resistance comes from the contacts themselves: box-calibrated dry sand
-    coasts with C_rr 0.24 even without rolling friction. Raises ValueError
+    resistance comes from the damping of the many contacts: dry sand
+    calibrated on a 2 cm level_hfield (t_c 0.55 s) coasts with C_rr 0.240
+    without any rolling friction, its whole target. Raises ValueError
     if the target lies outside what the search range reaches.
     """
     base = contact.friction[2]

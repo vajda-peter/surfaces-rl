@@ -30,11 +30,11 @@ reproducible runs across machines.
 
 ```bash
 uv sync                     # core environment (Python 3.12, MuJoCo 3.3.7, NumPy)
-uv run pytest               # 109 core physics & library tests (~7 s; 2 RL modules skipped)
+uv run pytest               # 112 core physics & library tests (2 RL modules skipped)
 
 # Optional: include RL training/evaluation dependencies (Gymnasium, SB3, CPU PyTorch)
 uv sync --extra rl
-uv run pytest               # full suite: 127 tests (~20 s)
+uv run pytest               # full suite: 131 tests (~20 s)
 ```
 
 > **Why Python 3.12?** MuJoCo 3.3.7 does not ship wheels for Python 3.14;
@@ -43,7 +43,7 @@ uv run pytest               # full suite: 127 tests (~20 s)
 ### Minimal Python example
 
 Calibrate ice for the RC car and drive it at full throttle for two seconds
-(thesis Chapter 6, Listing 6.1):
+(thesis Chapter 5, Listing 5.1):
 
 ```python
 import mujoco
@@ -119,12 +119,12 @@ All scripts write to `results/figures/` by default (override with `--out`):
 
 | Thesis chapter | Outputs | Command |
 |---|---|---|
-| Ch. 2 (Background) | `cart.pdf`, `car.pdf`, `contacts.pdf`, `pothole.pdf`, `agent_loop.pdf`, `ppo_clip.pdf` | `uv run --group thesis python scripts/background_figures.py` |
-| Ch. 2 (Contact cones & creep) | `cones.pdf`, `pull.pdf` | `uv run --group thesis python scripts/friction_figures.py` |
+| Ch. 2 & 4 (Background, wheel contacts) | `cart.pdf`, `car.pdf`, `contacts.pdf`, `pothole.pdf`, `agent_loop.pdf`, `ppo_clip.pdf` | `uv run --group thesis python scripts/background_figures.py` |
+| Ch. 2 & 3 (Contact cones & creep) | `cones.pdf`, `pull.pdf` | `uv run --group thesis python scripts/friction_figures.py` |
 | Ch. 2 (`condim` diagram) | `condim.pdf` *(requires Blender)* | `uv run --group thesis python scripts/condim_blender.py` |
-| Ch. 4 & 6 (Surfaces) | `materials_table.tex`, `calibration_quality.pdf`, `sinkage_vs_timeconst.pdf`, `drop_vs_dampratio.pdf`, `drive_speed.pdf`, `material_gallery.pdf` | `uv run --group thesis python scripts/surface_figures.py` |
-| Ch. 5 (Terrain features) | `features_table.tex`, `feature_gallery.pdf` | `uv run --group thesis python scripts/feature_figures.py` |
-| Ch. 7 (RL results) | `rl_learning.pdf`, `rl_trajectories.pdf`, `rl_surfaces.pdf`, `rl_features.pdf`, `rl_table.tex`, `rl_features_table.tex` | `uv run --group thesis --extra rl python scripts/rl_figures.py` |
+| Ch. 3 (Surfaces) | `materials_table.tex`, `calibration_quality.pdf`, `sinkage_vs_timeconst.pdf`, `drop_vs_dampratio.pdf`, `drive_speed.pdf`, `material_gallery.pdf` | `uv run --group thesis python scripts/surface_figures.py` |
+| Ch. 4 (Terrain features) | `features_table.tex`, `feature_gallery.pdf`, `feature_stops.pdf` | `uv run --group thesis python scripts/feature_figures.py` |
+| Ch. 6 (RL results) | `rl_learning.pdf`, `rl_trajectories.pdf`, `rl_surfaces.pdf`, `rl_features.pdf`, `rl_table.tex`, `rl_features_table.tex` | `uv run --group thesis --extra rl python scripts/rl_figures.py` |
 
 On headless Linux, prefix scripts that render MuJoCo scenes offscreen
 (`background_figures.py`, `surface_figures.py`, `feature_figures.py`) with
@@ -132,7 +132,7 @@ On headless Linux, prefix scripts that render MuJoCo scenes offscreen
 
 ---
 
-## Exported MJCF models and Chapter 2 listings
+## Exported MJCF models and examples
 
 - **`models/`** holds plain MJCF exported from the Python `MjSpec` builders
   (`car.xml`, `flat.xml`, `scene.xml`, `course.xml`) so you can inspect exactly
@@ -140,7 +140,7 @@ On headless Linux, prefix scripts that render MuJoCo scenes offscreen
   `uv run mjpython -m mujoco.viewer --mjcf=models/scene.xml`. Never edit them
   by hand; run `uv run surfaces-rl export` after modifying a builder (checked
   by `tests/test_export.py`).
-- **`examples/`** contains the standalone Chapter 2 listings word-for-word:
+- **`examples/`** contains small standalone examples (a cart in MJCF and `MjSpec`) and the library listing of thesis Chapter 5:
   `cart.xml`, `drive_cart.py`, `cart_spec.py`, and `cart_contacts.py`. Run from
   inside `examples/`, e.g. `cd examples && uv run python drive_cart.py`.
 
@@ -162,9 +162,9 @@ src/surfaces_rl/
   cli.py             # `surfaces-rl` subcommand entry point
   spec.py            # shared MjSpec factory (angles in radians)
 models/              # generated MJCF snapshots of the car, flat ground, scene, and course
-examples/            # standalone Chapter 2 cart listings (MJCF, drive, MjSpec, contacts)
+examples/            # standalone cart examples and the Chapter 5 library listing
 scripts/             # thesis figure and LaTeX table generators (shared style in figure_style.py)
-tests/               # pytest suite (109 core tests + 18 RL tests)
+tests/               # pytest suite (112 core tests + 19 RL tests)
 results/             # generated training runs, evaluations, and figures (gitignored)
 data/                # scratch artifacts (gitignored)
 OVERVIEW.md          # architecture tour, MuJoCo design decisions, extension guide, glossary

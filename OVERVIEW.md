@@ -38,7 +38,7 @@ are. For installation, CLI commands, and figure reproduction, see
                                                                   ▼
                           MjModel ──► cli.py / viewer.py (check, view, materials, features, export)
                                   ──► traversability.py (what the car can drive over)
-                                  ──► rl/ (PPO learns to stop at a goal on any surface)
+                                  ──► rl/ (SAC learns to stop at a goal on any surface)
 ```
 
 Two architectural rules keep the library modular:
@@ -89,7 +89,7 @@ explaining its role.
 | `rl/env.py` | Hidden-surface Gymnasium task (drive to goal and stop) | `DriveToGoal`, `Task`, `observation_labels` |
 | `rl/scripted.py` | Hand-written braking controller used as early/late baselines | `BrakingController` |
 | `rl/experiments.py` | Experiment definitions (`e1_asphalt`, `e2_mixture`, `e2_all`) and feature suite | `EXPERIMENTS`, `MIXTURE`, `INTERPOLATION`, `EXTRAPOLATION`, `FEATURES` |
-| `rl/train.py` | Multi-env PPO training (Stable-Baselines3) with run provenance (`run.json`) | `train`, `PPOSettings`, `load` |
+| `rl/train.py` | SAC training (Stable-Baselines3) with run provenance (`run.json`) | `train`, `SACSettings`, `load` |
 | `rl/evaluate.py` | Fixed-goal evaluation, CSV I/O, and 95 % bootstrap confidence intervals | `evaluate`, `summarize`, `summarize_group`, `bootstrap`, `BASELINES` |
 
 ### Scripts and examples
@@ -97,13 +97,13 @@ explaining its role.
 | File | Responsibility |
 |---|---|
 | `scripts/figure_style.py` | Shared matplotlib palette, font sizes, and thesis text width |
-| `scripts/background_figures.py` | Chapter 2 figures: `cart.pdf`, `car.pdf`, `contacts.pdf`, `pothole.pdf`, `agent_loop.pdf`, `ppo_clip.pdf` |
-| `scripts/friction_figures.py` | Chapter 2 contact figures: `cones.pdf`, `pull.pdf` |
+| `scripts/background_figures.py` | Chapter 2 and 4 figures: `cart.pdf`, `car.pdf`, `contacts.pdf`, `pothole.pdf`, `agent_loop.pdf`, `ppo_clip.pdf` |
+| `scripts/friction_figures.py` | Chapter 2 and 3 contact figures: `cones.pdf`, `pull.pdf` |
 | `scripts/condim_blender.py` | Chapter 2 `condim.pdf` rendered in Blender and composed in matplotlib |
-| `scripts/surface_figures.py` | Chapter 4 & 6 figures (`sinkage_vs_timeconst`, `drop_vs_dampratio`, `calibration_quality`, `drive_speed`, `material_gallery`) and `materials_table.tex` |
-| `scripts/feature_figures.py` | Chapter 5 `feature_gallery.pdf` and `features_table.tex` |
-| `scripts/rl_figures.py` | Chapter 7 RL figures and `rl_table.tex` / `rl_features_table.tex` |
-| `examples/` | Standalone Chapter 2 listings: `cart.xml`, `drive_cart.py`, `cart_spec.py`, `cart_contacts.py` |
+| `scripts/surface_figures.py` | Chapter 3 figures (`sinkage_vs_timeconst`, `drop_vs_dampratio`, `calibration_quality`, `drive_speed`, `material_gallery`) and `materials_table.tex` |
+| `scripts/feature_figures.py` | Chapter 4 `feature_gallery.pdf`, `feature_stops.pdf` and `features_table.tex` |
+| `scripts/rl_figures.py` | Chapter 6 RL figures and `rl_table.tex` / `rl_features_table.tex` |
+| `examples/` | Standalone cart examples and the Chapter 5 library listing: `cart.xml`, `drive_cart.py`, `cart_spec.py`, `cart_contacts.py` |
 
 ---
 
@@ -114,7 +114,7 @@ unexpectedly. The tests in brackets lock the behaviour down.
 
 - **The surface owns the contact.** When two geoms with equal priority touch,
   MuJoCo takes the element-wise *maximum* of their friction coefficients, so a
-  wheel with default friction `1.0` would grip "ice" (`0.05`) as if it were
+  wheel with default friction `1.0` would grip ice (`0.1`) as if it were
   asphalt. Every surface geom therefore receives `priority = 1`
   (`SURFACE_PRIORITY`), so its parameters are used verbatim while vehicles stay
   surface-agnostic. [`test_scene.py::test_surface_owns_contact_friction`]
@@ -248,9 +248,9 @@ model = build_scene(
 | `test_features.py` | Feature geometry via raycasts, contact ownership, pass/fail traversability, softness dependence on ground geometry |
 | `test_noise.py`, `test_textures.py` | Seamless periodic noise, deterministic visual-only textures and gloss |
 | `test_export.py` | Exported `models/*.xml` match the Python builders and drive identically |
-| `test_examples.py` | Chapter 2 cart listings match the quoted speed, contacts, and `MjSpec` equivalence |
+| `test_examples.py` | The cart examples and the Chapter 5 library listing match the quoted speed, contacts, and `MjSpec` equivalence |
 | `test_rl_env.py` | Gymnasium compliance, in-place surface swapping exactness, hidden surface, braking trade-off |
-| `test_rl_training.py` | E2 interpolation/extrapolation split, test conditions, PPO save/load, seed reproducibility, bootstrap statistics |
+| `test_rl_training.py` | E2 interpolation/extrapolation split, test conditions, SAC save/load, seed reproducibility, bootstrap statistics |
 
 ---
 
@@ -282,7 +282,7 @@ model = build_scene(
 - **Rigid chassis (no suspension):** The car can span a narrow single-wheel
   pothole on three wheels; only potholes wider than its 24 cm track force it to
   drop.
-- **Memoryless RL policy and single task:** The PPO policy is a feed-forward
+- **Memoryless RL policy and single task:** The SAC policy is a feed-forward
   MLP on the current observation (including last action and step acceleration),
   not a recurrent or history-conditioned policy. Results demonstrate surface
   sensitivity on one goal-stopping task rather than general locomotion.

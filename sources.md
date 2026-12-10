@@ -35,8 +35,9 @@ bibliography. Values read through a secondary source say so.
 
 ## RL evaluation (`rl/`)
 
-- Schulman, John, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. "Proximal Policy Optimization Algorithms." arXiv:1707.06347 (2017). The algorithm (`rl/train.py`).
-- Raffin, Antonin, Ashley Hill, Adam Gleave, Anssi Kanervisto, Maximilian Ernestus, and Noah Dormann. "Stable-Baselines3: Reliable Reinforcement Learning Implementations." Journal of Machine Learning Research 22(268), 1–8 (2021). https://jmlr.org/papers/v22/20-1364.html. The PPO implementation and its defaults.
+- Schulman, John, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov. "Proximal Policy Optimization Algorithms." arXiv:1707.06347 (2017). The algorithm of earlier runs; replaced by SAC.
+- Haarnoja, Tuomas, Aurick Zhou, Pieter Abbeel, and Sergey Levine. "Soft Actor-Critic: Off-Policy Maximum Entropy Deep Reinforcement Learning with a Stochastic Actor." Proceedings of the 35th International Conference on Machine Learning, PMLR 80, 1861–1870 (2018). The algorithm (`rl/train.py`).
+- Raffin, Antonin, Ashley Hill, Adam Gleave, Anssi Kanervisto, Maximilian Ernestus, and Noah Dormann. "Stable-Baselines3: Reliable Reinforcement Learning Implementations." Journal of Machine Learning Research 22(268), 1–8 (2021). https://jmlr.org/papers/v22/20-1364.html. The SAC implementation and its defaults (`rl/train.py`).
 - Towers, Mark, et al. (16 authors). "Gymnasium: A Standard Interface for Reinforcement Learning Environments." arXiv:2407.17032 (2024); NeurIPS 2025 Datasets and Benchmarks Track (v4 of the preprint retitles it "A Standardized Interface"). The environment API (`rl/env.py`).
 - Ng, Andrew Y., Daishi Harada, and Stuart Russell. "Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping." Proceedings of the 16th International Conference on Machine Learning (ICML 1999), 278–287. Morgan Kaufmann. The progress term of the reward (`rl/env.py`).
 - Hallak, Assaf, Dotan Di Castro, and Shie Mannor. "Contextual Markov Decision Processes." arXiv:1502.02259 (2015). The surface as a hidden context.

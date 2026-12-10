@@ -1,9 +1,9 @@
-"""The small cart of thesis Chapter 2 does what the chapter says it does.
+"""The examples do what their comments and the thesis say they do.
 
-examples/ holds the chapter's listings word for word: cart.xml (Listing 2.1),
-drive_cart.py (Listing 2.2) and cart_contacts.py (Listing 2.3). cart_spec.py
-builds the same cart in code; the chapter no longer prints it.
-library_example.py is the listing of Chapter 6, the car on calibrated ice.
+examples/ holds a small cart: cart.xml, drive_cart.py and cart_contacts.py
+(earlier Chapter 2 listings, no longer printed), and cart_spec.py, the same
+cart built in code. library_example.py is Listing 5.1 of the thesis, the
+car on calibrated ice, word for word.
 """
 
 import runpy
@@ -39,7 +39,7 @@ def test_time_step_and_mass_quoted_in_the_text(xml_model):
 
 
 def test_full_throttle_reaches_the_quoted_speed(monkeypatch, capsys):
-    """About 2.6 m/s, as the comment in the listing of Chapter 2 says."""
+    """About 2.6 m/s, as the comment in drive_cart.py says."""
     monkeypatch.chdir(EXAMPLES)
     runpy.run_path("drive_cart.py")
     speed = float(capsys.readouterr().out)
@@ -48,7 +48,7 @@ def test_full_throttle_reaches_the_quoted_speed(monkeypatch, capsys):
 
 
 def test_resting_cart_prints_the_contacts_quoted_in_the_listing(monkeypatch, capsys):
-    """Four contacts, two per wheel, 0.2 mm deep: the comments of Listing 2.3."""
+    """Four contacts, two per wheel, 0.2 mm deep: the comments of cart_contacts.py."""
     monkeypatch.chdir(EXAMPLES)
     runpy.run_path("cart_contacts.py")
     printed = capsys.readouterr().out.splitlines()
@@ -59,7 +59,7 @@ def test_resting_cart_prints_the_contacts_quoted_in_the_listing(monkeypatch, cap
 
 
 def test_library_example_spins_on_ice_as_quoted(monkeypatch, capsys):
-    """0.71 m in 2 s on ice, 2.3 m on dry asphalt: the comment of Chapter 6."""
+    """0.71 m in 2 s on ice, 2.3 m on dry asphalt: the comment of Listing 5.1."""
     monkeypatch.chdir(EXAMPLES)
     globals_ = runpy.run_path("library_example.py")
     assert float(capsys.readouterr().out) == pytest.approx(0.71, abs=0.005)
