@@ -1,11 +1,18 @@
 """Terrain features: geometry where it belongs, the surface owns the contact,
 and what the RC car can and cannot drive over."""
 
+import functools
+
 import mujoco
 import numpy as np
 import pytest
 
-from surfaces_rl.calibration import calibrate, measure_sinkage, wheel_contact
+from surfaces_rl.calibration import (
+    calibrate,
+    coast_down,
+    measure_sinkage,
+    wheel_contact,
+)
 from surfaces_rl.srf import (
     MATERIALS,
     SURFACE_PRIORITY,
@@ -17,6 +24,7 @@ from surfaces_rl.srf import (
     Slope,
     Step,
     course,
+    level_hfield,
 )
 from surfaces_rl.srf.features import FLOOR_DEPTH
 from surfaces_rl.traversability import drive_course
@@ -146,3 +154,28 @@ def test_softness_depends_on_the_ground_geometry():
     assert measure_sinkage(calibrate(sand), ground=course) > 1.8 * target
     on_track = calibrate(sand, ground=course)
     assert measure_sinkage(on_track, ground=course) == pytest.approx(target, rel=0.03)
+
+
+def test_soil_calibrated_on_a_height_field():
+    """A wheel gets about ten contacts on a 2 cm height field, so the box
+    calibration barely sinks there. Calibrating softness on the height field
+    fixes the sinkage but moves the rolling resistance off its analytic
+    mapping, so the rolling friction is fitted there as well."""
+    loam = MATERIALS["sandy_loam"]
+    t = loam.targets(wheel_contact())
+    assert t.sinkage is not None
+    on_boxes = calibrate(loam, ground=course)
+    assert measure_sinkage(on_boxes, ground=level_hfield) < 0.5 * t.sinkage
+    on_hfield = calibrate(loam, ground=level_hfield, fit_rolling=True)
+    sinkage = measure_sinkage(on_hfield, ground=level_hfield)
+    assert sinkage == pytest.approx(t.sinkage, rel=0.03)
+    crr = coast_down(on_hfield, ground=level_hfield)
+    assert crr == pytest.approx(t.rolling_resistance, rel=0.05)
+
+
+def test_soil_is_refused_where_a_wheel_reaches_the_contact_cap():
+    """On a 1 cm grid a wheel in dry sand reaches MuJoCo's 50 contacts per
+    geom pair, beyond which contacts are dropped."""
+    fine = functools.partial(level_hfield, cell=0.01)
+    with pytest.raises(ValueError, match="contacts per geom pair"):
+        calibrate(MATERIALS["dry_sand"], ground=fine)

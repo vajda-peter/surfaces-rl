@@ -16,6 +16,7 @@ from surfaces_rl.srf.features import (
     Slope,
     Step,
     course,
+    level_hfield,
 )
 from surfaces_rl.srf.flat import flat
 from surfaces_rl.srf.materials import MATERIALS, Material
@@ -35,4 +36,5 @@ __all__ = [
     "Step",
     "course",
     "flat",
+    "level_hfield",
 ]

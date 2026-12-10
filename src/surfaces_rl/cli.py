@@ -302,8 +302,7 @@ def materials() -> int:
 
 
 def features() -> int:
-    from surfaces_rl.calibration import calibrate
-    from surfaces_rl.traversability import SWEEPS, TABLE_MATERIALS, limits
+    from surfaces_rl.traversability import SWEEPS, TABLE_MATERIALS, material_limits
 
     print("Largest feature the car gets past at full throttle. '-': not even the")
     print("smallest; '>=': even the largest tried. Slope: a 30 cm hill. Pothole:")
@@ -312,7 +311,7 @@ def features() -> int:
     print(f"{'material':<13}" + "".join(f"{s.label:>15}" for s in SWEEPS))
     print(f"{'':<13}" + "".join(f"{'(' + s.unit + ')':>15}" for s in SWEEPS))
     for name in TABLE_MATERIALS:
-        found = limits(calibrate(MATERIALS[name], ground=course))
+        found = material_limits(MATERIALS[name])
         cells = []
         for s in SWEEPS:
             value = found[s.label]

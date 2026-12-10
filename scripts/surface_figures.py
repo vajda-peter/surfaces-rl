@@ -197,9 +197,9 @@ def fig_lift(out: Path) -> None:
 def fig_gallery(out: Path) -> None:
     """The car standing on every library material, seen from behind."""
     names = list(MATERIALS)
-    cols = 4
+    cols = 5  # 3 rows; tiles as large as in 4 x 4, and one row shorter
     rows = -(-len(names) // cols)
-    fig, axes = plt.subplots(rows, cols, figsize=(4.8, 4.8 * rows / cols * 0.8))
+    fig, axes = plt.subplots(rows, cols, figsize=(5.0, 5.0 * rows / cols * 0.8))
     for ax in axes.flat:
         ax.axis("off")
     for ax, name in zip(axes.flat, names):
@@ -214,7 +214,8 @@ def fig_gallery(out: Path) -> None:
         with mujoco.Renderer(model, 240, 300) as renderer:
             renderer.update_scene(data, camera=cam)
             ax.imshow(renderer.render())
-        ax.set_title(name.replace("_", " "), fontsize=7, color=INK, pad=2)
+        # the material's key, as the thesis tables print it
+        ax.set_title(name, fontsize=7, color=INK, pad=2, family="monospace")
     fig.tight_layout(pad=0.3)
     fig.savefig(out / "material_gallery.pdf", dpi=300)
     plt.close(fig)
