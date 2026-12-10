@@ -27,7 +27,7 @@ from surfaces_rl.vehicles import CarParams, build_car
 
 
 def fig_gallery(out: Path) -> None:
-    """Each terrain feature with the car standing before it, seen from the side.
+    """Each terrain feature with the test car standing before it.
 
     The features are the ones the RL agents are tested on (FEATURES in
     rl/experiments.py), plus a patch of ice. For the picture only, the track
@@ -36,41 +36,92 @@ def fig_gallery(out: Path) -> None:
     """
     asphalt = calibrate(MATERIALS["asphalt_dry"], ground=course)
     ice = calibrate(MATERIALS["ice"], ground=course)
-    # label: (feature, camera elevation in degrees, camera distance in m)
+    # label: (feature, lookat_x, lookat_z, distance, azimuth, elevation)
     features = {
-        "step, 2.5 cm": (Step(0.025), -10, 1.3),
-        "slope, 12°, 8 cm high": (Slope(angle=0.21, height=0.08, top=0.3), -8, 1.4),
-        "gap, 8 cm": (Gap(0.08), -14, 1.3),
-        "rough ground, 4 cm": (Rough(0.04, run=1.0), -10, 1.4),
-        "pothole, 2 cm deep": (Pothole(0.02, diameter=0.3), -40, 1.3),
+        "step, 2.5 cm": (Step(0.025, run=0.6), 0.24, 0.025, 1.15, 66.0, -18.0),
+        "slope, 12°, 8 cm high": (
+            Slope(angle=0.21, height=0.08, top=0.3),
+            0.40,
+            0.04,
+            1.46,
+            70.0,
+            -16.0,
+        ),
+        "gap, 8 cm": (Gap(0.08), 0.18, 0.01, 1.08, 66.0, -23.0),
+        "rough ground, 4 cm": (Rough(0.04, run=0.9), 0.36, 0.02, 1.32, 66.0, -22.0),
+        "pothole, 2 cm deep": (
+            Pothole(0.02, diameter=0.3),
+            0.22,
+            0.01,
+            1.12,
+            66.0,
+            -36.0,
+        ),
         "patch of ice": (
             Patch(0.6, material=ice, appearance=APPEARANCES["ice"]),
-            -25,
-            1.4,
+            0.30,
+            0.01,
+            1.24,
+            66.0,
+            -26.0,
         ),
     }
     cols = 3
     rows = -(-len(features) // cols)
-    fig, axes = plt.subplots(rows, cols, figsize=(WIDTH, WIDTH * rows / cols * 0.8))
+    panel_w, panel_h = 720, 480
+    fig, axes = plt.subplots(
+        rows,
+        cols,
+        figsize=(WIDTH, WIDTH * rows / cols * (panel_h / panel_w) + 0.35),
+        gridspec_kw={"wspace": 0.05, "hspace": 0.18},
+    )
+    fig.subplots_adjust(0.0, 0.01, 1.0, 0.93)
     for ax in axes.flat:
         ax.axis("off")
-    for ax, (label, (feature, elevation, distance)) in zip(axes.flat, features.items()):
-        surface = course(asphalt, [feature], width=0.6, first=0.5, finish=1.0)
+    for ax, (label, (feature, lx, lz, distance, azimuth, elevation)) in zip(
+        axes.flat, features.items()
+    ):
+        surface = course(asphalt, [feature], width=0.6, first=0.36, finish=1.0)
         for material in surface.materials:
             if material.name == "look_plain":
                 material.texrepeat = [5, 5]  # per metre: 10 cm squares
-        model = build_scene(surface, build_car()).compile()
+        spec = build_scene(surface, build_car())
+        spec.visual.global_.offwidth = panel_w
+        spec.visual.global_.offheight = panel_h
+        spec.visual.quality.shadowsize = 4096
+        # Pure white background so all six panels blend cleanly onto the page.
+        for tex in spec.textures:
+            if tex.name == "sky":
+                tex.rgb1 = [1.0, 1.0, 1.0]
+                tex.rgb2 = [1.0, 1.0, 1.0]
+        for geom in spec.geoms:
+            if geom.name == "surface/floor":
+                geom.group = 3  # hidden in the render (no horizon seam)
+        # Keep the ice texture's blue tone crisp against the white studio backdrop.
+        for mat in spec.materials:
+            if "ice" in mat.name:
+                mat.reflectance = 0.05
+                mat.specular = 0.45
+        # Angled key light to bring out step edges, rough ridges and pothole walls.
+        for light in spec.lights:
+            light.dir = [-0.55, 0.45, -0.70]
+            light.diffuse = [0.80, 0.80, 0.80]
+            light.ambient = [0.30, 0.30, 0.30]
+            light.castshadow = True
+        model = spec.compile()
         data = mujoco.MjData(model)
         for _ in range(250):  # let the car settle onto the track
             mujoco.mj_step(model, data)
         cam = mujoco.MjvCamera()
-        cam.lookat[:] = (0.15 + min(feature.length, 0.8) / 2, 0.0, 0.02)
-        cam.distance, cam.azimuth, cam.elevation = distance, 80.0, elevation
-        with mujoco.Renderer(model, 270, 360) as renderer:
-            renderer.update_scene(data, camera=cam)
-            ax.imshow(renderer.render())
-        ax.set_title(label, fontsize=7, color=INK, pad=2)
-    fig.tight_layout(pad=0.3)
+        cam.lookat[:] = (lx, 0.0, lz)
+        cam.distance, cam.azimuth, cam.elevation = distance, azimuth, elevation
+        option = mujoco.MjvOption()
+        option.geomgroup[3] = 0
+        option.sitegroup[0] = 0
+        with mujoco.Renderer(model, panel_h, panel_w) as renderer:
+            renderer.update_scene(data, camera=cam, scene_option=option)
+            ax.imshow(renderer.render(), interpolation="none")
+        ax.set_title(label, fontsize=8, color=INK, pad=3)
     fig.savefig(out / "feature_gallery.pdf", dpi=300)
     plt.close(fig)
 
@@ -131,11 +182,17 @@ def _unit(unit: str) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("results/figures"))
-    out = parser.parse_args().out
+    parser.add_argument(
+        "--only", nargs="*", choices=("gallery", "table"), help="subset to generate"
+    )
+    args = parser.parse_args()
+    out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    fig_gallery(out)
-    latex_table(out)
-    print(f"wrote figures and table to {out}")
+    if not args.only or "gallery" in args.only:
+        fig_gallery(out)
+    if not args.only or "table" in args.only:
+        latex_table(out)
+    print(f"wrote figures to {out}")
 
 
 if __name__ == "__main__":

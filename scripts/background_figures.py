@@ -22,8 +22,9 @@ import mujoco
 import numpy as np
 from figure_style import AQUA, BLUE, INK, MUTED, ORANGE, WIDTH, YELLOW
 
+from surfaces_rl.calibration import calibrate
 from surfaces_rl.scene import build_scene
-from surfaces_rl.srf import flat
+from surfaces_rl.srf import MATERIALS, Rough, course, flat
 from surfaces_rl.srf.textures import add_look
 from surfaces_rl.vehicles import build_car
 
@@ -289,101 +290,123 @@ def fig_car(out: Path) -> None:
 
 # ---------------------------------------------------------------- wheel contacts
 
-CONTACTS_HEIGHT = 1.25  # in, the height of one panel
-CELL = 0.025  # m, the height field's grid spacing and the checkerboard square
-GROUND_HALF = 2.0  # m, half the side of the box and of the height field
-REAR = (-0.15, 0.0, 0.0)  # where the cart's rear wheel touches the ground
-CONTACT_RGBA = (0.92, 0.41, 0.2, 1)
+CONTACTS_HEIGHT = 1.55  # in, the height of one panel
+CELL = 0.02  # m, matches the rough-ground height-field grid and checkerboard square
+CONTACT_RGBA = (0.922, 0.408, 0.204, 1.0)  # ORANGE
+NORMAL_RGBA = (0.165, 0.471, 0.839, 1.0)  # BLUE
+TARGET_WHEEL = "car/front_right"
 
 
-def cart_on(kind: str, width: int, height: int) -> mujoco.MjModel:
-    """The cart of examples/cart.xml with its ground replaced by `kind`.
-
-    Only the rear wheel is drawn, half transparent, so that its contacts show.
-    The other parts stay in the model, so the wheel carries its share of the
-    cart's weight, but are moved to geom group 3, which the picture hides.
-    """
-    spec = mujoco.MjSpec.from_file(str(CART))
-    spec.visual.global_.offwidth, spec.visual.global_.offheight = width, height
-    # No shadows: the hidden parts would still cast them.
-    spec.worldbody.add_light(
-        pos=[0, 0, 10],
-        dir=[0.3, 0.3, -1],
-        type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
-        castshadow=False,
+def add_normal_arrow(
+    scene: mujoco.MjvScene, start: np.ndarray, direction: np.ndarray, length: float
+) -> None:
+    """Draw a thin contact-normal arrow from `start` along unit `direction`."""
+    geom = scene.geoms[scene.ngeom]
+    mujoco.mjv_initGeom(
+        geom,
+        mujoco.mjtGeom.mjGEOM_ARROW,
+        np.zeros(3),
+        np.zeros(3),
+        np.zeros(9),
+        np.array(NORMAL_RGBA, dtype=np.float32),
     )
-    floor = add_look(spec, "floor", rgb=(0.75, 0.77, 0.8))
-    spec.material(floor).texrepeat = [1 / CELL, 1 / CELL]  # per metre
-    ground = spec.geom("ground")
-    ground.size = [GROUND_HALF, GROUND_HALF, 0.1]
-    ground.material = floor
-    if kind == "box":
-        ground.type = mujoco.mjtGeom.mjGEOM_BOX
-        ground.size = [GROUND_HALF, GROUND_HALF, 0.05]
-        ground.pos = [0, 0, -0.05]  # top face at z = 0, where the plane was
+    # MuJoCo draws mjGEOM_ARROW at half the connector length.
+    tip = start + 2.0 * length * direction
+    mujoco.mjv_connector(geom, mujoco.mjtGeom.mjGEOM_ARROW, 0.0011, start, tip)
+    scene.ngeom += 1
+
+
+def car_on(kind: str, material, width: int, height: int) -> mujoco.MjModel:
+    """The test car resting on a plane, box track, or flat 2 cm height field.
+
+    The camera-side front-right wheel is made semi-transparent so its contact
+    points and normal arrows show clearly through the tire, while the rest of
+    the test car remains visible for context.
+    """
+    if kind == "plane":
+        surface = flat(material)
+    elif kind == "box":
+        surface = course(material)
     elif kind == "hfield":
-        n = round(2 * GROUND_HALF / CELL) + 1
-        field = spec.add_hfield(
-            name="field", nrow=n, ncol=n, size=[GROUND_HALF, GROUND_HALF, 0.01, 0.05]
-        )
-        field.userdata = [0.0] * (n * n)  # flat, so only the shape differs
-        ground.type = mujoco.mjtGeom.mjGEOM_HFIELD
-        ground.hfieldname = "field"
+        surface = course(material, [Rough(height=0.0, run=2.0, cell=CELL)], first=-0.5)
+    else:
+        raise ValueError(f"unknown ground kind: {kind}")
+
+    spec = build_scene(surface, build_car(), spawn_pos=(0.5, 0.0, 0.0))
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = width, height
+    # Soft directional lighting without harsh shadows over the contact patch.
+    for light in spec.lights:
+        light.castshadow = False
+        light.dir = [0.25, 0.45, -1.0]
+        light.diffuse = [0.85, 0.85, 0.85]
+        light.ambient = [0.35, 0.35, 0.35]
+
+    floor = add_look(spec, "contacts_floor", rgb=(0.82, 0.83, 0.85))
+    # add_look sets texuniform=True, so texrepeat is tile pairs (2 squares) per metre.
+    for mat in spec.materials:
+        if mat.name == floor:
+            mat.texrepeat = [1 / (2 * CELL), 1 / (2 * CELL)]
     for geom in spec.geoms:
-        if geom.name != "ground":
-            geom.rgba = [0.1, 0.1, 0.1, 0.3]
-            if geom.parent.name != "rear":
-                geom.group = 3
+        if geom.name.startswith("surface/") and geom.name != "surface/floor":
+            geom.material = floor
+        if geom.name == TARGET_WHEEL:
+            geom.rgba = [0.16, 0.16, 0.18, 0.24]
     return spec.compile()
 
 
 def fig_contacts(out: Path) -> None:
+    sand = calibrate(MATERIALS["dry_sand"])
     width, height = round(WIDTH / 3 * DPI), round(CONTACTS_HEIGHT * DPI)
     fig, axes = plt.subplots(
-        1, 3, figsize=(WIDTH, CONTACTS_HEIGHT + 0.18), gridspec_kw={"wspace": 0.04}
+        1, 3, figsize=(WIDTH, CONTACTS_HEIGHT + 0.20), gridspec_kw={"wspace": 0.04}
     )
     fig.subplots_adjust(0, 0, 1, 0.88)
     grounds = [("plane", "plane"), ("box", "box"), ("hfield", "height field")]
     for ax, (kind, title) in zip(axes, grounds, strict=True):
-        model = cart_on(kind, width, height)
+        model = car_on(kind, sand, width, height)
         data = mujoco.MjData(model)
-        for _ in range(1000):  # two seconds: the cart settles
+        for _ in range(1500):  # three seconds: the car settles on dry sand
             mujoco.mj_step(model, data)
-        rear = model.body("rear").id
+        wid = model.body(TARGET_WHEEL).id
+        wpos = data.xpos[wid]
         contacts = [
             c
             for c in data.contact
-            if rear in (model.geom_bodyid[c.geom1], model.geom_bodyid[c.geom2])
+            if wid in (model.geom_bodyid[c.geom1], model.geom_bodyid[c.geom2])
         ]
         cam = mujoco.MjvCamera()
-        cam.lookat[:] = REAR
-        cam.distance, cam.azimuth, cam.elevation = 0.30, 30.0, -40.0
+        # Keep z fixed across panels so the sinkage difference is directly visible.
+        cam.lookat[:] = (wpos[0] - 0.004, wpos[1] + 0.004, 0.028)
+        cam.distance, cam.azimuth, cam.elevation = 0.195, 134.0, -24.0
         option = mujoco.MjvOption()
         option.geomgroup[3] = 0
         option.sitegroup[0] = 0
         with mujoco.Renderer(model, height, width) as renderer:
             renderer.update_scene(data, camera=cam, scene_option=option)
             for c in contacts:
-                # MuJoCo puts a contact halfway into the overlap. On the box the
-                # wheel sinks 9 mm, which would bury the dot, so it is drawn on
-                # the ground surface, z = 0 for all three grounds.
-                on_ground = np.array([c.pos[0], c.pos[1], 0.0])
+                normal = c.frame[:3].copy()
+                if model.geom_bodyid[c.geom1] == wid:
+                    normal = -normal  # always point from ground into the wheel
+                # Draw contact point at the ground surface (z = 0) so deep sinkage
+                # on the box does not bury the marker beneath the checkerboard.
+                on_ground = np.array([c.pos[0], c.pos[1], 0.001])
                 dot = renderer.scene.geoms[renderer.scene.ngeom]
                 mujoco.mjv_initGeom(
                     dot,
                     mujoco.mjtGeom.mjGEOM_SPHERE,
-                    np.full(3, 0.006),
+                    np.full(3, 0.0030),
                     on_ground,
                     np.eye(3).ravel(),
                     np.array(CONTACT_RGBA, dtype=np.float32),
                 )
                 renderer.scene.ngeom += 1
+                add_normal_arrow(renderer.scene, on_ground, normal, length=0.042)
             pixels = renderer.render()
         ax.imshow(pixels, interpolation="none")
         ax.axis("off")
         n = len(contacts)
         ax.set_title(
-            f"{title}: {n} contact{'s' if n > 1 else ''}", fontsize=8, color=INK
+            f"{title}: {n} contact{'s' if n != 1 else ''}", fontsize=8.5, color=INK
         )
     fig.savefig(out / "contacts.pdf", dpi=DPI)
     plt.close(fig)

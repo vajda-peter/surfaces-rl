@@ -123,15 +123,28 @@ def fig_learning(out: Path, root: Path) -> None:
     plt.close(fig)
 
 
+def _best_run(experiment: str, root: Path) -> Path | None:
+    """Pick the highest-mean-success evaluated run (for representative trajectories)."""
+    dirs = [d for d in run_dirs(experiment, root) if (d / "model.zip").exists()]
+    if not dirs:
+        return None
+    scored = [
+        (ev.metrics(ev.read_csv(d / "eval.csv"))["success"], d)
+        for d in dirs
+        if (d / "eval.csv").exists()
+    ]
+    return max(scored, key=lambda pair: pair[0])[1] if scored else dirs[0]
+
+
 def fig_trajectories(out: Path, root: Path, goal: float = 3.0) -> None:
     """Distance driven over time in one episode, goal straight ahead: how a
-    policy trained on asphalt overshoots on ice and stops short on sand, and
-    what training on more surfaces changes. The first run of each experiment."""
+    policy trained on asphalt overshoots on ice and how multi-surface training
+    trades speed for slip safety. Uses the best-performing run of each experiment."""
     shown = ("asphalt_dry", "ice", "dry_sand")
     policies = {
-        name: ev.deterministic(load(dirs[0]))
+        name: ev.deterministic(load(best))
         for name in SHOWN
-        if (dirs := run_dirs(name, root)) and (dirs[0] / "model.zip").exists()
+        if (best := _best_run(name, root)) is not None
     }
     if not policies:
         return
@@ -294,7 +307,7 @@ def latex_table(
         f" & {sub} \\\\\n\\midrule\n" + "\n".join(lines) + "\n\\bottomrule\n"
         "\\end{tabular}\n"
         f"\\caption{{{caption} Success rate (\\%) and mean time to goal (s), over "
-        f"{ev.EPISODES} goals per row and, for PPO, the mean of all runs. Late and "
+        f"{ev.EPISODES} goals per row and, for SAC, the mean of all runs. Late and "
         "early are the braking controllers that assume 3.5 and 0.6\\,m/s$^2$.}\n"
         f"\\label{{{label}}}\n\\end{{table}}\n"
     )

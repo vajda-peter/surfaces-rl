@@ -2,7 +2,11 @@
 
     cones.pdf  the friction cone, MuJoCo's elliptic vs pyramidal approximation,
                and the shared sliding/rolling limit on an elliptic cone
-    pull.pdf   a 1 kg cube pulled sideways on dry sand with impratio 1 and 10
+    pull.pdf   the calibration pull test (thin 1 kg plate) on dry sand with
+               impratio 1 and 10
+    solver_effects.pdf
+               friction creep (slip speed vs force) and the lift of a
+               rolling wheel under condim 3 vs 6, both on dry sand
 
     uv run --group thesis python scripts/friction_figures.py --out results/figures
 
@@ -142,9 +146,9 @@ PULL_XML = """
   <worldbody>
     <geom name="ground" type="plane" size="5 5 0.1" priority="1"
           friction="{mu} 0.005 0.0001" solref="{tc} 1"/>
-    <body name="cube" pos="0 0 0.2">
+    <body name="plate" pos="0 0 0.005">
       <freejoint/>
-      <geom type="box" size="0.05 0.05 0.05" mass="1"/>
+      <geom type="box" size="0.05 0.05 0.005" mass="1"/>
     </body>
   </worldbody>
 </mujoco>
@@ -154,23 +158,26 @@ PULL_XML = """
 def pull(
     mu: float, tc: float, impratio: float, rate: float = 0.05, top: float = 0.9
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Pull a resting 1 kg cube (10 cm side) sideways with a ramp force.
+    """Pull a resting 1 kg plate (10 x 10 x 1 cm) sideways with a ramp force.
 
-    The force grows by `rate` times the cube's weight per second, matching
-    `calibration.pull_test`; returns (pull / weight, forward speed).
+    Same plate and ramp as `calibration.pull_test`: the force grows by `rate`
+    times the weight per second; returns (pull / weight, forward speed).
+    A 10 cm cube is not used: under impratio 1 it rocks forward (about 5
+    degrees) and its centre reaches 1 cm/s at 0.47 of its weight, while the
+    plate and a cube that cannot tilt both creep up to about 0.69.
     """
     model = mujoco.MjModel.from_xml_string(
         PULL_XML.format(mu=mu, tc=tc, impratio=impratio)
     )
     data = mujoco.MjData(model)
-    cube = model.body("cube").id
-    weight = float(model.body_subtreemass[cube] * -model.opt.gravity[2])
+    plate = model.body("plate").id
+    weight = float(model.body_subtreemass[plate] * -model.opt.gravity[2])
     while data.time < 3.0:  # settle into the soft ground
         mujoco.mj_step(model, data)
     t0 = data.time
     ratios, speeds = [], []
     while (ratio := rate * (data.time - t0)) < top:
-        data.xfrc_applied[cube, 0] = ratio * weight
+        data.xfrc_applied[plate, 0] = ratio * weight
         mujoco.mj_step(model, data)
         ratios.append(ratio)
         speeds.append(float(data.qvel[0]))
@@ -206,6 +213,133 @@ def fig_pull(
     plt.close(fig)
 
 
+# ------------------------------------------------- solver side effects
+
+DRY_SAND_MU_ROLL = 0.0127  # m, as in the Chapter 2 listing
+
+# A cube that can only slide along x and sink along z.
+CREEP_XML = """
+<mujoco>
+  <option timestep="0.002" integrator="implicitfast"
+          cone="elliptic" impratio="{impratio}"/>
+  <worldbody>
+    <geom type="plane" size="5 5 0.1" priority="1"
+          friction="{mu} 0.005 0.0001" solref="{tc} 1"/>
+    <body pos="0 0 0.051">
+      <joint type="slide" axis="1 0 0"/>
+      <joint type="slide" axis="0 0 1"/>
+      <geom type="box" size="0.05 0.05 0.05" mass="1"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+# The Chapter 2 listing wheel, rolling along x at a commanded spin rate.
+WHEEL_XML = """
+<mujoco>
+  <option timestep="0.002" integrator="implicitfast"
+          cone="elliptic" impratio="10"/>
+  <worldbody>
+    <geom type="plane" size="50 5 0.1" priority="1" condim="{condim}"
+          friction="{mu} 0.005 {mu_roll}" solref="{tc} 1"/>
+    <body pos="0 0 0.05">
+      <joint type="slide" axis="1 0 0"/>
+      <joint type="slide" axis="0 0 1"/>
+      <joint name="spin" type="hinge" axis="0 1 0"/>
+      <geom type="cylinder" size="0.05 0.015" euler="90 0 0" mass="0.61"/>
+    </body>
+  </worldbody>
+  <actuator><velocity joint="spin" kv="5"/></actuator>
+</mujoco>
+"""
+
+
+def creep_speed(mu: float, tc: float, impratio: float, ratio: float) -> float:
+    """Steady slip speed (m/s) of a resting 1 kg cube under a constant
+    sideways force of `ratio` times its weight."""
+    model = mujoco.MjModel.from_xml_string(
+        CREEP_XML.format(mu=mu, tc=tc, impratio=impratio)
+    )
+    data = mujoco.MjData(model)
+    while data.time < 3.0:  # settle into the soft ground
+        mujoco.mj_step(model, data)
+    data.qfrc_applied[0] = ratio * -model.opt.gravity[2]
+    while data.time < 6.0:  # reach steady slip
+        mujoco.mj_step(model, data)
+    x0 = data.qpos[0]
+    while data.time < 7.0:
+        mujoco.mj_step(model, data)
+    return float(data.qpos[0] - x0)
+
+
+def rolling_depth(mu: float, tc: float, mu_roll: float, condim: int, speed: float):
+    """Mean penetration (m) of a wheel rolling at `speed` m/s on soft ground."""
+    model = mujoco.MjModel.from_xml_string(
+        WHEEL_XML.format(mu=mu, tc=tc, mu_roll=mu_roll, condim=condim)
+    )
+    data = mujoco.MjData(model)
+    while data.time < 3.0:  # settle into the soft ground
+        mujoco.mj_step(model, data)
+    data.ctrl[0] = speed / 0.05  # wheel radius 5 cm
+    depths = []
+    while data.time < 6.0:
+        mujoco.mj_step(model, data)
+        depths.append(-data.qpos[1])
+    return float(np.mean(depths[-500:]))  # the last second
+
+
+def fig_solver_effects(
+    out: Path,
+    mu: float = DRY_SAND_MU,
+    tc: float = DRY_SAND_TIMECONST,
+    mu_roll: float = DRY_SAND_MU_ROLL,
+) -> None:
+    """Friction creep (soft friction is a damper) and the lift of a
+    rolling wheel under condim 6, both on dry sand."""
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(WIDTH, 1.9), layout="constrained")
+
+    ax.plot(
+        [0, 0, 2],
+        [0, mu, mu],
+        color=INK,
+        lw=1.2,
+        ls=(0, (3, 2)),
+        label="Coulomb",
+        zorder=5,
+    )
+    ratios = np.linspace(0, mu - 0.01, 24)
+    for impratio, color in ((1, ORANGE), (10, BLUE)):
+        speeds = 100 * np.array([creep_speed(mu, tc, impratio, r) for r in ratios])
+        ax.plot(
+            np.r_[speeds, 2],
+            np.r_[ratios, mu],
+            color=color,
+            label=f"impratio {impratio}",
+        )
+        half = np.interp(mu / 2, ratios, speeds)
+        print(f"impratio {impratio}: {half:.3f} cm/s at half the friction limit")
+    ax.set_xlim(-0.06, 2)
+    ax.set_ylim(0, 0.8)
+    ax.set_xlabel("slip speed (cm/s)")
+    ax.set_ylabel("friction / weight")
+    ax.set_title("(a) friction below the limit", fontsize=9)
+    ax.legend(fontsize=7, loc="lower right")
+
+    speeds = np.r_[0, 0.005, np.linspace(0.01, 0.15, 15)]
+    for condim, color in ((3, ORANGE), (6, BLUE)):
+        depths = [1000 * rolling_depth(mu, tc, mu_roll, condim, s) for s in speeds]
+        bx.plot(100 * speeds, depths, color=color, label=f"condim {condim}")
+        print(f"condim {condim}: depth (mm)", np.round(depths, 2))
+    bx.set_xlim(0, 15)
+    bx.set_ylim(0, 11)
+    bx.set_xlabel("rolling speed (cm/s)")
+    bx.set_ylabel("wheel depth (mm)")
+    bx.set_title("(b) rolling wheel on sand", fontsize=9)
+    bx.legend(fontsize=7, loc="center right")
+    fig.savefig(out / "solver_effects.pdf")
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("results/figures"))
@@ -213,7 +347,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     fig_cones(out)
     fig_pull(out)
-    print(f"wrote cones.pdf and pull.pdf to {out}")
+    fig_solver_effects(out)
+    print(f"wrote cones.pdf, pull.pdf and solver_effects.pdf to {out}")
 
 
 if __name__ == "__main__":

@@ -52,7 +52,7 @@ def fig_sinkage(out: Path) -> None:
     heavy = [box_sinkage((tc, 1.0), 10.0) * 1e3 for tc in tcs]
 
     fig, ax = plt.subplots(figsize=(4.8, 2.3))
-    ax.loglog(tcs, car, color=BLUE, marker="o", label="RC car (2.4 kg)")
+    ax.loglog(tcs, car, color=BLUE, marker="o", label="test car (2.4 kg)")
     ax.loglog(tcs, light, color=ORANGE, marker="s", label="box, 0.1 kg")
     ax.loglog(tcs, heavy, color=AQUA, marker="x", linestyle="none", label="box, 10 kg")
     wheel = wheel_contact()
