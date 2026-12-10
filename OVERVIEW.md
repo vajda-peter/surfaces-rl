@@ -38,7 +38,7 @@ are. For installation, CLI commands, and figure reproduction, see
                                                                   ▼
                           MjModel ──► cli.py / viewer.py (check, view, materials, features, export)
                                   ──► traversability.py (what the car can drive over)
-                                  ──► rl/ (SAC learns to stop at a goal on any surface)
+                                  ──► rl/ (PPO learns to stop at a goal on any surface)
 ```
 
 Two architectural rules keep the library modular:
@@ -89,7 +89,7 @@ explaining its role.
 | `rl/env.py` | Hidden-surface Gymnasium task (drive to goal and stop) | `DriveToGoal`, `Task`, `observation_labels` |
 | `rl/scripted.py` | Hand-written braking controller used as early/late baselines | `BrakingController` |
 | `rl/experiments.py` | Experiment definitions (`e1_asphalt`, `e2_mixture`, `e2_all`) and feature suite | `EXPERIMENTS`, `MIXTURE`, `INTERPOLATION`, `EXTRAPOLATION`, `FEATURES` |
-| `rl/train.py` | SAC training (Stable-Baselines3) with run provenance (`run.json`) | `train`, `SACSettings`, `load` |
+| `rl/train.py` | Multi-env PPO training (Stable-Baselines3) with run provenance (`run.json`) | `train`, `PPOSettings`, `load` |
 | `rl/evaluate.py` | Fixed-goal evaluation, CSV I/O, and 95 % bootstrap confidence intervals | `evaluate`, `summarize`, `summarize_group`, `bootstrap`, `BASELINES` |
 
 ### Scripts and examples
@@ -250,7 +250,7 @@ model = build_scene(
 | `test_export.py` | Exported `models/*.xml` match the Python builders and drive identically |
 | `test_examples.py` | The cart examples and the Chapter 5 library listing match the quoted speed, contacts, and `MjSpec` equivalence |
 | `test_rl_env.py` | Gymnasium compliance, in-place surface swapping exactness, hidden surface, braking trade-off |
-| `test_rl_training.py` | E2 interpolation/extrapolation split, test conditions, SAC save/load, seed reproducibility, bootstrap statistics |
+| `test_rl_training.py` | E2 interpolation/extrapolation split, test conditions, PPO save/load, seed reproducibility, bootstrap statistics |
 
 ---
 
@@ -282,7 +282,7 @@ model = build_scene(
 - **Rigid chassis (no suspension):** The car can span a narrow single-wheel
   pothole on three wheels; only potholes wider than its 24 cm track force it to
   drop.
-- **Memoryless RL policy and single task:** The SAC policy is a feed-forward
+- **Memoryless RL policy and single task:** The PPO policy is a feed-forward
   MLP on the current observation (including last action and step acceleration),
   not a recurrent or history-conditioned policy. Results demonstrate surface
   sensitivity on one goal-stopping task rather than general locomotion.

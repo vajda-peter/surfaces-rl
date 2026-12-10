@@ -103,7 +103,7 @@ class Experiment:
     test_features: tuple[str, ...] = tuple(FEATURES)  # tested on FEATURE_SURFACE
     # Named groups of held-out test surfaces, e.g. interpolation/extrapolation.
     groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    steps: int = 150_000  # environment steps per run (SAC is off-policy)
+    steps: int = 1_000_000  # environment steps per run
     seeds: tuple[int, ...] = SEEDS
     task: Task = Task()
 
@@ -139,12 +139,7 @@ class Experiment:
 EXPERIMENTS: dict[str, Experiment] = {
     e.name: e
     for e in (
-        Experiment(
-            "e1_asphalt",
-            "trained on dry asphalt",
-            train=("asphalt_dry",),
-            steps=100_000,
-        ),
+        Experiment("e1_asphalt", "trained on dry asphalt", train=("asphalt_dry",)),
         Experiment(
             "e2_mixture",
             "trained on a mixture of 9 surfaces",
