@@ -10,7 +10,7 @@ Commands:
     features   measure the largest step, gap, slope, ... the car gets past on
                several materials (takes a few minutes)
     export     write the models as plain MJCF into models/ for reading
-    train      train PPO for an RL experiment (--experiment), one run per seed
+    train      train SAC for an RL experiment (--experiment), one run per seed
     evaluate   evaluate the trained runs of an experiment on its test surfaces
                and print success, time to goal and overshoot per surface
 
@@ -122,7 +122,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub.add_parser("features", help="measure traversability limits across materials")
     sub.add_parser("export", help="regenerate plain MJCF models in models/")
 
-    p_train = sub.add_parser("train", help="train PPO policies for an RL experiment")
+    p_train = sub.add_parser("train", help="train SAC policies for an RL experiment")
     _add_rl_experiment_args(p_train)
     p_train.add_argument("--steps", type=int, help="environment steps per training run")
 
@@ -384,7 +384,7 @@ def evaluate_experiment(experiment: "Experiment", seeds: tuple[int, ...]) -> int
         f"{', '.join(map(str, trained))}), {ev.EPISODES} goals per condition"
     )
     print(
-        "PPO: mean over runs [95 % bootstrap CI]. Baselines: braking for "
+        "SAC: mean over runs [95 % bootstrap CI]. Baselines: braking for "
         + " and ".join(f"{a} m/s^2" for a in ev.BASELINES.values())
     )
     print(

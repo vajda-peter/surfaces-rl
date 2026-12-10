@@ -7,7 +7,7 @@ the library every episode and hidden from the agent:
 - `scripted`     a hand-written braking controller, the baseline
 - `experiments`  E1 (train on dry asphalt), E2 (train on a mixture, test on
                  held-out surfaces) and E2-all; which surfaces each uses
-- `train`        PPO (Stable-Baselines3) training of one run per seed
+- `train`        SAC (Stable-Baselines3) training of one run per seed
 - `evaluate`     the evaluation protocol: fixed goals, success rate, time to
                  goal and overshoot, bootstrap confidence intervals over runs
 

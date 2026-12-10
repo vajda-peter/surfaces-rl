@@ -1,20 +1,19 @@
-"""Train PPO (Stable-Baselines3) on `DriveToGoal`.
+"""Train SAC (Stable-Baselines3) on `DriveToGoal`.
 
 `train(experiment, seed)` trains one run and writes into its run directory:
 
-    model.zip     the trained policy, loadable with `PPO.load`
+    model.zip     the trained policy, loadable with `SAC.load`
     progress.csv  the learning curve: environment steps, wall time, and the
                   mean return, length and success rate of the last 100
                   training episodes
-    run.json      what is needed to reproduce the run: experiment, seed, PPO
+    run.json      what is needed to reproduce the run: experiment, seed, SAC
                   settings, task, the calibrated contact parameters, package
                   versions and the git commit of this repository
 
-PPO (Schulman et al., 2017) is used with the Stable-Baselines3 defaults for
-continuous control (Raffin et al., JMLR 2021), except for the rollout and
-batch sizes in `PPOSettings`. Environments run in parallel worker processes,
-seeded from the run seed. PyTorch is kept to one thread: the network is tiny
-and the workers need the cores.
+SAC (Haarnoja et al., ICML 2018) is used with the Stable-Baselines3 defaults
+for continuous control (Raffin et al., JMLR 2021) and a compact MLP
+(`net_arch=(64, 64)`). PyTorch is kept to one thread so independent seeds can
+run cleanly in parallel across CPU cores.
 """
 
 import csv
@@ -30,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from stable_baselines3 import PPO
+from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
@@ -42,27 +41,33 @@ PROGRESS_FIELDS = ("steps", "seconds", "episodes", "return", "length", "success"
 
 
 @dataclass(frozen=True)
-class PPOSettings:
-    n_envs: int = 8  # parallel environments; 1 runs in-process (tests)
-    n_steps: int = 512  # steps per environment per update: 4096 samples
-    batch_size: int = 512
-    n_epochs: int = 10
+class SACSettings:
+    n_envs: int = 1
+    buffer_size: int = 200_000
+    learning_starts: int = 1_000
+    batch_size: int = 256
     learning_rate: float = 3e-4
+    tau: float = 0.005
     gamma: float = 0.99  # horizon of about 100 steps = 5 s
-    gae_lambda: float = 0.95
-    clip_range: float = 0.2
-    ent_coef: float = 0.0
-    net_arch: tuple[int, ...] = (64, 64)  # hidden layers of policy and value nets
+    train_freq: int = 1
+    gradient_steps: int = 1
+    ent_coef: str = "auto"
+    net_arch: tuple[int, ...] = (64, 64)  # hidden layers of actor and critics
 
 
 class _Progress(BaseCallback):
-    """Appends a row to progress.csv after every rollout."""
+    """Appends a row to progress.csv periodically during training."""
 
-    def __init__(self, path: Path, log: Callable[[str], None], every: int) -> None:
+    def __init__(
+        self, path: Path, log: Callable[[str], None], every: int, record_every: int
+    ) -> None:
         super().__init__()
-        self.path, self.log, self.every = path, log, every
+        self.path, self.log = path, log
+        self.every = every
+        self.record_every = record_every
         self.start = time.perf_counter()
         self.episodes = 0
+        self.last_recorded = 0
         self.last_logged = 0
 
     def _on_training_start(self) -> None:
@@ -71,12 +76,19 @@ class _Progress(BaseCallback):
 
     def _on_step(self) -> bool:
         self.episodes += sum(1 for d in self.locals["dones"] if d)
+        if self.num_timesteps - self.last_recorded >= self.record_every:
+            self._record()
         return True
 
-    def _on_rollout_end(self) -> None:
+    def _on_training_end(self) -> None:
+        if self.num_timesteps > self.last_recorded:
+            self._record()
+
+    def _record(self) -> None:
         recent = list(self.model.ep_info_buffer)
         if not recent:
             return
+        self.last_recorded = self.num_timesteps
         row = (
             self.num_timesteps,
             round(time.perf_counter() - self.start, 1),
@@ -100,7 +112,7 @@ def train(
     seed: int,
     run_dir: Path | None = None,
     steps: int | None = None,
-    settings: PPOSettings = PPOSettings(),
+    settings: SACSettings = SACSettings(),
     log: Callable[[str], None] = print,
 ) -> Path:
     """Train one run of `experiment` and return its run directory."""
@@ -126,16 +138,17 @@ def train(
         vec_env_cls=SubprocVecEnv if settings.n_envs > 1 else DummyVecEnv,
         monitor_kwargs={"info_keywords": ("success",)},
     )
-    model = PPO(
+    model = SAC(
         "MlpPolicy",
         venv,
-        n_steps=settings.n_steps,
-        batch_size=settings.batch_size,
-        n_epochs=settings.n_epochs,
         learning_rate=settings.learning_rate,
+        buffer_size=settings.buffer_size,
+        learning_starts=settings.learning_starts,
+        batch_size=settings.batch_size,
+        tau=settings.tau,
         gamma=settings.gamma,
-        gae_lambda=settings.gae_lambda,
-        clip_range=settings.clip_range,
+        train_freq=settings.train_freq,
+        gradient_steps=settings.gradient_steps,
         ent_coef=settings.ent_coef,
         policy_kwargs={"net_arch": list(settings.net_arch)},
         seed=seed,
@@ -145,7 +158,12 @@ def train(
         f"{experiment.name} seed {seed}: {steps:,} steps on {', '.join(experiment.train)}"
     )
     start = time.perf_counter()
-    progress = _Progress(run_dir / "progress.csv", log, every=max(steps // 10, 1))
+    progress = _Progress(
+        run_dir / "progress.csv",
+        log,
+        every=max(steps // 10, 1),
+        record_every=max(min(2_000, steps // 10), 1),
+    )
     model.learn(total_timesteps=steps, callback=progress)
     seconds = time.perf_counter() - start
     venv.close()
@@ -156,7 +174,7 @@ def train(
         "seed": seed,
         "steps": steps,
         "seconds": round(seconds, 1),
-        "ppo": asdict(settings),
+        "sac": asdict(settings),
         "contacts": {name: asdict(c) for name, c in train_surfaces.items()},
         "versions": _versions(),
         "git": _git_commit(),
@@ -166,10 +184,10 @@ def train(
     return run_dir
 
 
-def load(run_dir: Path) -> PPO:
+def load(run_dir: Path) -> SAC:
     """The trained model of a run, for acting on the CPU in one thread."""
     torch.set_num_threads(1)
-    return PPO.load(run_dir / "model.zip", device="cpu")
+    return SAC.load(run_dir / "model.zip", device="cpu")
 
 
 def _versions() -> dict[str, str]:

@@ -12,7 +12,7 @@ features in [MuJoCo](https://mujoco.org/) for reinforcement learning:
    materials (rigid roads to deformable soils), 6 procedural terrain features
    (steps, slopes, gaps, rough ground, potholes, material patches), procedural
    textures, and traversability measurements.
-3. **RL evaluation (`rl`)** — a PPO-trained wheeled agent that must drive to a
+3. **RL evaluation (`rl`)** — a SAC-trained wheeled agent that must drive to a
    goal and stop on surfaces hidden from its observation, testing
    interpolation, extrapolation, and unseen terrain features.
 
@@ -88,8 +88,8 @@ uv run python -m surfaces_rl view                    # Linux / Windows
 uv run surfaces-rl export
 
 # RL training, evaluation, and watching a trained policy (requires --extra rl)
-uv run surfaces-rl train --experiment e1_asphalt     # 5 seeds (~10 min per seed on 8 cores)
-uv run surfaces-rl evaluate --experiment e1_asphalt  # PPO vs scripted baselines
+uv run surfaces-rl train --experiment e1_asphalt     # 5 seeds (SAC, off-policy)
+uv run surfaces-rl evaluate --experiment e1_asphalt  # SAC vs scripted baselines
 uv run mjpython -m surfaces_rl view --policy results/rl/e1_asphalt/seed0 --material ice
 ```
 
@@ -97,7 +97,7 @@ uv run mjpython -m surfaces_rl view --policy results/rl/e1_asphalt/seed0 --mater
 
 ## RL evaluation summary
 
-`rl/experiments.py` defines three PPO experiments (5 seeds each) on
+`rl/experiments.py` defines three SAC experiments (5 seeds each) on
 `DriveToGoal`, where the car must stop at a goal 2–4 m ahead on a hidden
 surface:
 
@@ -153,7 +153,7 @@ src/surfaces_rl/
   srf/               # surface library: contacts, 14 materials, Bekker model, flat ground,
                      #   6 terrain features, procedural noise & textures
   vehicles/          # RC-scale car model (rear drive, open differential, steering servo)
-  rl/                # Gymnasium DriveToGoal env, scripted baselines, experiments, PPO train/eval
+  rl/                # Gymnasium DriveToGoal env, scripted baselines, experiments, SAC train/eval
   scene.py           # shared solver options (2 ms, elliptic cones, impratio), scene assembly
   calibration.py     # literature targets -> MuJoCo parameters & virtual verification tests
   traversability.py  # automated driving sweeps to find largest passable terrain features

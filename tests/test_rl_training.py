@@ -1,4 +1,4 @@
-"""Experiments, PPO training and the evaluation protocol of the RL evaluation."""
+"""Experiments, SAC training and the evaluation protocol of the RL evaluation."""
 
 import json
 import math
@@ -21,7 +21,7 @@ from surfaces_rl.rl.experiments import (  # noqa: E402
     Experiment,
     surfaces,
 )
-from surfaces_rl.rl.train import PPOSettings, load, train  # noqa: E402
+from surfaces_rl.rl.train import SACSettings, load, train  # noqa: E402
 from surfaces_rl.srf import MATERIALS  # noqa: E402
 
 
@@ -125,17 +125,17 @@ def test_every_policy_gets_the_same_goals():
 
 def test_training_writes_a_loadable_run(tmp_path):
     """A few hundred steps: the pipeline, not the learning."""
-    settings = PPOSettings(n_envs=1, n_steps=128, batch_size=64, n_epochs=1)
+    settings = SACSettings(n_envs=1, learning_starts=64, batch_size=32, buffer_size=500)
     run_dir = train(
         EXPERIMENTS["e1_asphalt"],
         seed=0,
         run_dir=tmp_path,
-        steps=256,
+        steps=128,
         settings=settings,
         log=lambda _: None,
     )
     record = json.loads((run_dir / "run.json").read_text())
-    assert record["seed"] == 0 and record["ppo"]["n_steps"] == 128
+    assert record["seed"] == 0 and record["sac"]["learning_starts"] == 64
     assert list(record["contacts"]) == ["asphalt_dry"]
     assert (run_dir / "progress.csv").read_text().startswith("steps,")
     policy = ev.deterministic(load(run_dir))
@@ -144,18 +144,18 @@ def test_training_writes_a_loadable_run(tmp_path):
 
 
 def test_a_seed_reproduces_its_run(tmp_path):
-    """Same seed, same weights, also with environments in worker processes:
-    a run can be repeated exactly on the same machine and versions."""
+    """Same seed, same weights: a SAC run can be repeated exactly on the same
+    machine and versions."""
     import torch
 
-    settings = PPOSettings(n_envs=2, n_steps=64, batch_size=64, n_epochs=2)
+    settings = SACSettings(n_envs=1, learning_starts=32, batch_size=32, buffer_size=500)
     a, b = (
         load(
             train(
                 EXPERIMENTS["e2_mixture"],
                 seed=3,
                 run_dir=tmp_path / name,
-                steps=256,
+                steps=96,
                 settings=settings,
                 log=lambda _: None,
             )
