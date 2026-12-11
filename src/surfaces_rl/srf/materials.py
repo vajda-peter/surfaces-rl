@@ -12,7 +12,7 @@ while a real soil lets a heavier wheel sink deeper. Softness and rolling
 resistance therefore only have a meaning *relative to a wheel*, and the
 mapping has to be calibrated per vehicle.
 
-Sources (full references in the thesis, `sources.md`):
+Sources (full references in the thesis and in README.md):
     [Wong]  J. Y. Wong, Theory of Ground Vehicles, 3rd ed. (Wiley, 2001).
             Peak/sliding tyre-road friction: Table 1.2, p. 29. Rolling
             resistance: Table 1.1, p. 18, reproduced from [Bosch].
@@ -24,7 +24,7 @@ Dry pavement uses C_rr = 0.015, a round value between Wong's empirical
 formulas for passenger-car tyres on a smooth road at low speed: 0.0136 for
 radial-ply (Eq. 1.1) and 0.0169 for bias-ply tyres (Eq. 1.2), p. 17.
 Table 1.1 gives 0.013 for car tyres on concrete or asphalt. The value was
-first read from a quotation of the 2nd edition (see `sources.md`), which was
+first read from a quotation of the 2nd edition, which was
 not checked in the book. Every result uses 0.015.
 """
 
