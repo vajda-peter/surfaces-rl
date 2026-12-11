@@ -58,7 +58,7 @@ NAMES = {  # material key: the name the thesis uses
     "earth_wet": "wet earth road",
     "snow_packed": "packed snow",
     "dry_sand": "dry sand",
-    "lete_sand": "LETE sand",
+    "lete_sand": "firm sand",
     "sandy_loam": "sandy loam",
     "loam_wet": "wet loam",
     "clay_wet": "wet clay",

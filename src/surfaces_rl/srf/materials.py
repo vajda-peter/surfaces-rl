@@ -224,7 +224,9 @@ MATERIALS: dict[str, Material] = {
         ),
         # --- Deformable surfaces: all targets derived from Bekker parameters.
         Material("dry_sand", "Dry sand", "Bekker/Wong: dry sand", soil=tm.DRY_SAND),
-        Material("lete_sand", "LETE sand", "Bekker/Wong: LETE sand", soil=tm.LETE_SAND),
+        # Key kept from Wong's row name: DriveToGoal draws surfaces by index into the
+        # sorted keys, so renaming it would change which surface each episode gets.
+        Material("lete_sand", "Firm sand", "Bekker/Wong: LETE sand", soil=tm.FIRM_SAND),
         Material(
             "sandy_loam",
             "Sandy loam, 15 % moisture",

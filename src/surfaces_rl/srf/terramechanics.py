@@ -66,9 +66,10 @@ class BekkerSoil:
 
 # Wong, Theory of Ground Vehicles, 3rd ed. (2001), Table 2.3, p. 136, also
 # reproduced in Table 1 of Schepelmann et al., NASA/TM-20250006958 (2025).
-# Moisture content in names.
+# Moisture content in names. FIRM_SAND is the row Wong labels "LETE sand".
+# Its name here describes it: it sinks a tenth as deep as DRY_SAND.
 DRY_SAND = BekkerSoil(n=1.1, k_c=0.99, k_phi=1528.43, c=1.04, phi_deg=28)
-LETE_SAND = BekkerSoil(n=0.79, k_c=102, k_phi=5301, c=1.3, phi_deg=31.1)
+FIRM_SAND = BekkerSoil(n=0.79, k_c=102, k_phi=5301, c=1.3, phi_deg=31.1)
 SANDY_LOAM_15 = BekkerSoil(n=0.7, k_c=5.27, k_phi=1515.04, c=1.72, phi_deg=29)
 SANDY_LOAM_32 = BekkerSoil(n=0.5, k_c=0.77, k_phi=51.91, c=5.17, phi_deg=11)
 CLAYEY_SOIL_38 = BekkerSoil(n=0.5, k_c=13.19, k_phi=692.15, c=4.14, phi_deg=13)
