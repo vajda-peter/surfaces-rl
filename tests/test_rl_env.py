@@ -13,7 +13,7 @@ from gymnasium.utils.env_checker import check_env  # noqa: E402
 from surfaces_rl.calibration import calibrate  # noqa: E402
 from surfaces_rl.rl.env import DriveToGoal, Task, observation_labels  # noqa: E402
 from surfaces_rl.rl.scripted import BrakingController  # noqa: E402
-from surfaces_rl.srf import MATERIALS, Step, course, flat  # noqa: E402
+from surfaces_rl.srf import MATERIALS, Patch, Step, course, flat  # noqa: E402
 
 NAMES = ("asphalt_dry", "ice", "dry_sand")
 
@@ -137,3 +137,20 @@ def test_courses_carry_the_material_but_not_the_floor():
     assert all(
         env.model.geom_friction[g][0] == ice.friction[0] for g in env.ground_geoms
     )
+
+
+def test_a_feature_keeps_its_own_material_on_every_reset(surfaces):
+    ice = calibrate(MATERIALS["ice"], ground=course)
+    sand = calibrate(MATERIALS["dry_sand"], ground=course)
+    asphalt = calibrate(MATERIALS["asphalt_dry"], ground=course)
+    env = DriveToGoal(
+        {"asphalt_dry": asphalt, "dry_sand": sand},
+        ground=functools.partial(course, features=[Patch(1.0, material=ice)]),
+    )
+    patch = env.model.geom("surface/patch0").id
+    track = env.model.geom("surface/flat0").id
+    assert patch not in env.ground_geoms
+    for surface in ("asphalt_dry", "dry_sand", "asphalt_dry"):
+        env.reset(options={"surface": surface})
+        assert env.model.geom_friction[patch][0] == ice.friction[0]
+        assert env.model.geom_friction[track][0] == env.surfaces[surface].friction[0]

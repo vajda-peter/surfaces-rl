@@ -43,7 +43,7 @@ closer, so it does not have to stumble on the success bonus by chance.
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Self
 
 import gymnasium as gym
@@ -104,6 +104,11 @@ def observation_labels() -> tuple[str, ...]:
     )
 
 
+def _other(material: ContactMaterial) -> ContactMaterial:
+    """`material` with every friction coefficient changed."""
+    return replace(material, friction=tuple(2 * f + 0.1 for f in material.friction))
+
+
 @dataclass(frozen=True)
 class _Scene:
     """One ground compiled with the car on it, and the ids the env reads."""
@@ -117,15 +122,18 @@ class _Scene:
     wheel_qvel: list[int]
 
     @classmethod
-    def build(cls, ground: mujoco.MjSpec, car: CarParams) -> Self:
-        model = build_scene(ground, build_car(car)).compile()
-        # Every surface geom carries the material, except the floor plane of
-        # a course that only catches falls.
+    def build(cls, ground: Ground, material: ContactMaterial, car: CarParams) -> Self:
+        model = build_scene(ground(material), build_car(car)).compile()
+        # The geoms that carry the material the builder is given. Compiling
+        # the ground again with another material finds them: they change, and
+        # geoms with a material of their own (an ice patch on a course, the
+        # floor plane that only catches falls) do not.
+        probe = build_scene(ground(_other(material)), build_car(car)).compile()
         geoms = [
             g
             for g in range(model.ngeom)
             if model.geom(g).name.startswith("surface/")
-            and model.geom(g).name != "surface/floor"
+            and not np.array_equal(model.geom_friction[g], probe.geom_friction[g])
         ]
         return cls(
             model=model,
@@ -148,7 +156,9 @@ class DriveToGoal(gym.Env):
     ground: builds the ground from a contact material; `flat` by default, or
         e.g. `functools.partial(course, features=[Step(0.02)])`. Soft soils
         must be calibrated on the same kind of ground (see `calibration`).
-        A mapping name -> builder makes every episode draw a ground too;
+        The drawn surface replaces the material the builder was given; a
+        feature with a material of its own, e.g. `Patch(1.0, material=ice)`,
+        keeps it in every episode. A mapping name -> builder makes every episode draw a ground too;
         `reset(options={"ground": name})` picks one instead.
     task: episode layout, success criterion and reward.
 
@@ -181,7 +191,7 @@ class DriveToGoal(gym.Env):
         self.grounds = list(grounds)
         first = self.surfaces[self.names[0]]
         self._scenes = {
-            name: _Scene.build(build(first), car) for name, build in grounds.items()
+            name: _Scene.build(build, first, car) for name, build in grounds.items()
         }
         self._use(self.grounds[0])
         self._substeps = round(task.control_period / self.model.opt.timestep)
@@ -301,7 +311,10 @@ class DriveToGoal(gym.Env):
         self.ground_geoms = self._scene.ground_geoms
 
     def _apply(self, contact: ContactMaterial) -> None:
-        """Write a contact material into every ground geom of the compiled model."""
+        """Write a contact material into the ground geoms of the compiled model.
+
+        Geoms with a material of their own keep it (see `_Scene.build`).
+        """
         for g in self.ground_geoms:
             self.model.geom_friction[g] = contact.friction
             self.model.geom_solref[g] = contact.solref
