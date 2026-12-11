@@ -18,7 +18,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
-from figure_style import INK, WIDTH
+from figure_style import INK, WIDTH, surface_name
 
 from surfaces_rl.calibration import calibrate, ground_clearance, wheel_contact
 from surfaces_rl.scene import build_scene, quat_yaw
@@ -278,7 +278,7 @@ def latex_table(out: Path) -> None:
             else:
                 cells.append(f"{value * s.scale:.1f}{mark}")
         rows.append(
-            f"{name.replace('_', r'\_')} & {targets.friction:.2f} & "
+            f"{surface_name(name)} & {targets.friction:.2f} & "
             f"{targets.rolling_resistance:.3f} & " + " & ".join(cells) + " \\\\"
         )
         print(f"  {name}: " + ", ".join(cells), flush=True)

@@ -32,3 +32,21 @@ plt.rcParams.update(
         "figure.dpi": 150,
     }
 )
+
+NAMES = {  # material key: the name the thesis uses
+    "asphalt_dry": "dry asphalt",
+    "asphalt_wet": "wet asphalt",
+    "concrete_wet": "wet concrete",
+    "earth_dry": "dry earth road",
+    "earth_wet": "wet earth road",
+    "snow_packed": "packed snow",
+    "dry_sand": "dry sand",
+    "lete_sand": "firm sand",
+    "sandy_loam": "sandy loam",
+    "loam_wet": "wet loam",
+    "clay_wet": "wet clay",
+}
+
+
+def surface_name(key: str) -> str:
+    return NAMES.get(key, key)

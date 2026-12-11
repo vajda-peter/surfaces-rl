@@ -15,7 +15,17 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
-from figure_style import AQUA, BLUE, GRID, INK, MUTED, ORANGE, WIDTH, YELLOW
+from figure_style import (
+    AQUA,
+    BLUE,
+    GRID,
+    INK,
+    MUTED,
+    ORANGE,
+    WIDTH,
+    YELLOW,
+    surface_name,
+)
 
 from surfaces_rl.calibration import (
     calibrate,
@@ -223,7 +233,7 @@ def fig_gallery(out: Path) -> None:
 
 def latex_table(out: Path, verified) -> None:
     def tex(name: str) -> str:
-        return name.replace("_", r"\_")
+        return surface_name(name)
 
     rows = []
     for v in verified:

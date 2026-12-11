@@ -25,7 +25,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from figure_style import AQUA, BLUE, GRID, MUTED, ORANGE, WIDTH
+from figure_style import AQUA, BLUE, GRID, MUTED, ORANGE, WIDTH, surface_name
 from matplotlib.ticker import PercentFormatter
 
 from surfaces_rl.calibration import wheel_contact
@@ -50,23 +50,6 @@ SHOWN = {  # experiment: (colour, legend label)
 }
 HELD_OUT = EXPERIMENTS["e2_mixture"]  # whose held-out surfaces are marked
 BASELINE_HEADERS = {"braking_late": "late", "braking_early": "early"}
-NAMES = {  # material key: the name the thesis uses
-    "asphalt_dry": "dry asphalt",
-    "asphalt_wet": "wet asphalt",
-    "concrete_wet": "wet concrete",
-    "earth_dry": "dry earth road",
-    "earth_wet": "wet earth road",
-    "snow_packed": "packed snow",
-    "dry_sand": "dry sand",
-    "lete_sand": "firm sand",
-    "sandy_loam": "sandy loam",
-    "loam_wet": "wet loam",
-    "clay_wet": "wet clay",
-}
-
-
-def surface_name(key: str) -> str:
-    return NAMES.get(key, key)
 
 
 def surface_order() -> list[str]:
